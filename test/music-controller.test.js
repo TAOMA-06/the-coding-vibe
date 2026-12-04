@@ -378,6 +378,25 @@ test("a paused continuous wait is discarded when cue mode arrives", async () => 
   ]);
 });
 
+test("resume honors a continuous wait that replaced a paused cue", async () => {
+  const player = recordingPlayer();
+  const controller = createMusicController({
+    playlists: { waiting: { tracks: ["cue.wav", "waiting.wav"], mode: "sequence" } },
+    player,
+  });
+  await controller.applyFixedState("waiting", { oneShot: true });
+  await controller.pause();
+  await controller.applyFixedState("waiting");
+  await controller.resume();
+
+  assert.deepEqual(player.calls, [
+    ["play", "cue.wav"],
+    ["pause"],
+    ["stop"],
+    ["play", "waiting.wav"],
+  ]);
+});
+
 test("changing waiting from continuous to cue replaces the same-state track", async () => {
   const player = recordingPlayer();
   const controller = createMusicController({

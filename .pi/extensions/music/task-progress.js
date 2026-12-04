@@ -33,6 +33,7 @@ export function createTaskProgressCoordinator({
   const verifiedTasks = new Set();
   let pendingTimer;
   let pendingState;
+  let transitionGeneration = 0;
 
   function clearPending() {
     if (pendingTimer !== undefined) cancel(pendingTimer);
@@ -40,15 +41,17 @@ export function createTaskProgressCoordinator({
     pendingState = undefined;
   }
 
-  async function commit(state, options) {
-    const result = applyState(state, options);
+  async function commit(state, options, generation = ++transitionGeneration) {
+    const result = applyState(state, options, () => generation === transitionGeneration);
     const applied = result?.then ? await result : result;
+    if (generation !== transitionGeneration) return false;
     playbackState = applied === false ? null : state;
     if (applied !== false) desiredTaskState = state;
     return applied;
   }
 
   async function stopPlayback() {
+    transitionGeneration += 1;
     clearPending();
     transientState = undefined;
     transientOptions = undefined;
@@ -76,11 +79,12 @@ export function createTaskProgressCoordinator({
     if (pendingState === state) return;
     clearPending();
     pendingState = state;
+    const generation = ++transitionGeneration;
     pendingTimer = afterMs(async () => {
-      if (desiredTaskState !== state) return;
+      if (desiredTaskState !== state || generation !== transitionGeneration) return;
       pendingTimer = undefined;
       pendingState = undefined;
-      await commit(state);
+      await commit(state, undefined, generation);
     }, settleDelayMs);
   }
 
@@ -181,6 +185,14 @@ export function createTaskProgressCoordinator({
       if (action === "continue") {
         const remembered = taskStates.get(taskId);
         if (!remembered) throw new Error(`Cannot continue unknown task: ${taskId}`);
+        if (transientState !== "waiting") {
+          return {
+            taskId,
+            state: transientState === "celebrating" ? "celebrating" : remembered,
+            action,
+            evidence,
+          };
+        }
         clearPending();
         const restoreState = waitingTaskId === taskId
           ? waitingReturnState ?? remembered

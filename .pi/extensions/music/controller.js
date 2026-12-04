@@ -56,7 +56,7 @@ export function createMusicController({
     const playback = { state, track: trackToPlay, options };
     activePlayback = playback;
 
-    await player.play(
+    const started = await player.play(
       trackToPlay,
       () => {
         if (!finishPlayback(playback)) return;
@@ -85,6 +85,7 @@ export function createMusicController({
         })();
       },
     );
+    if (started !== false && options.oneShot) onPlaybackEnd(state, options);
     return Boolean(activePlayback);
   }
 
@@ -108,7 +109,16 @@ export function createMusicController({
     const version = ++transitionVersion;
     const forcedResume = options.force && manuallyPaused;
     if (options.force) manuallyPaused = false;
-    if (manuallyPaused) return true;
+    if (manuallyPaused) {
+      if (
+        activePlayback?.state === state &&
+        Boolean(activePlayback.options.oneShot) !== Boolean(options.oneShot)
+      ) {
+        activePlayback = undefined;
+        await stopAudio();
+      }
+      return true;
+    }
     if (
       activePlayback?.state === state &&
       Boolean(activePlayback.options.oneShot) === Boolean(options.oneShot)

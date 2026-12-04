@@ -99,6 +99,44 @@ test("queued progress and a non-exploring start cannot replace the active task",
   );
 });
 
+test("a cancellation invalidates a state transition waiting to acquire playback", async () => {
+  const playback = [];
+  let delayed;
+  let release;
+  const timers = [];
+  const progress = createTaskProgressCoordinator({
+    applyState: async (state, _options, isCurrent) => {
+      if (state === "blocked") {
+        await new Promise((resolve) => { release = resolve; });
+        if (isCurrent()) delayed = state;
+        return true;
+      }
+      playback.push(state);
+      return true;
+    },
+    afterMs(callback) { timers.push(callback); return callback; },
+    cancel() {},
+  });
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "progress", taskId: "login", state: "blocked", evidence: "repeated" });
+  const pending = timers[0]();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await progress.report({ action: "cancel", taskId: "login", evidence: "cancel" });
+  release();
+  await pending;
+
+  assert.equal(delayed, undefined);
+  assert.deepEqual(playback, ["exploring"]);
+});
+
+test("a consumed taskless cue is not replayed by takeover", async () => {
+  const progress = createTaskProgressCoordinator({ applyState: () => true });
+  await progress.waitForInput("cue");
+  progress.playbackEnded("waiting", { oneShot: true });
+  progress.loseOwnership();
+  assert.equal(await progress.reactivate(), false);
+});
+
 test("a taskless prompt can be taken and reactivated", async () => {
   const playback = [];
   const progress = createTaskProgressCoordinator({ applyState: (state) => playback.push(state) });
@@ -200,6 +238,19 @@ test("progress reported during a prompt overrides the pre-wait celebration", asy
   await progress.report({ action: "continue", taskId: "login", evidence: "answered" });
 
   assert.deepEqual(playback, ["exploring", "celebrating", "waiting", "blocked"]);
+});
+
+test("repeated answers cannot undo a restored celebration", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({ applyState: (state) => playback.push(state) });
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "verified" });
+  await progress.report({ action: "wait", taskId: "login", evidence: "question" });
+  await progress.report({ action: "continue", taskId: "login", evidence: "answered" });
+  await progress.report({ action: "continue", taskId: "login", evidence: "same answer" });
+
+  assert.equal(playback.at(-1), "celebrating");
+  assert.equal(playback.filter((state) => state === "exploring").length, 1);
 });
 
 test("ordinary idle silence does not forget the verified celebration result", async () => {

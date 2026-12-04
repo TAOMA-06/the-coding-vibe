@@ -98,8 +98,8 @@ export function registerMusicExtension(
       },
     });
     progress = createTaskProgressCoordinator({
-      applyState: async (state, options) => {
-        if (!await authority.acquire()) return false;
+      applyState: async (state, options, isCurrent) => {
+        if (!await authority.acquire() || !isCurrent()) return false;
         return controller.applyFixedState(state, options);
       },
       stop: () => controller.silence(),
