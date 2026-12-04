@@ -36,7 +36,12 @@ test("the Pi extension plays on its fixed exploring signal and honors pause and 
   const player = recordingPlayer();
   registerMusicExtension(pi, {
     createPlayer: () => player,
-    loadTrack: () => "/music/exploring.wav",
+    loadPlaylists: () => ({
+      exploring: {
+        tracks: ["/music/exploring.wav", "/music/exploring-next.wav"],
+        mode: "sequence",
+      },
+    }),
   });
   const ctx = context();
 
@@ -44,10 +49,13 @@ test("the Pi extension plays on its fixed exploring signal and honors pause and 
   await pi.commands.get("music").handler("pause", ctx);
   await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
   await pi.commands.get("music").handler("resume", ctx);
+  await pi.commands.get("music").handler("next", ctx);
 
   assert.deepEqual(player.calls, [
     ["play", "/music/exploring.wav"],
     ["pause"],
     ["resume"],
+    ["stop"],
+    ["play", "/music/exploring-next.wav"],
   ]);
 });

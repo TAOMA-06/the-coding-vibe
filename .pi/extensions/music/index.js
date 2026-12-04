@@ -6,16 +6,40 @@ import { createMusicController } from "./controller.js";
 
 const FIXED_STATE_EVENT = "music:fixed-state:v1";
 
-export function loadExploringTrack(cwd) {
+function resolveTrack(cwd, file) {
+  return isAbsolute(file) ? file : resolve(cwd, file);
+}
+
+function normalizePlaylist(cwd, definition) {
+  const tracks = Array.isArray(definition)
+    ? definition
+    : definition?.tracks;
+  if (!Array.isArray(tracks)) return;
+
+  return {
+    tracks: tracks
+      .filter((file) => typeof file === "string" && file.length > 0)
+      .map((file) => resolveTrack(cwd, file)),
+    mode: definition?.mode === "random" ? "random" : "sequence",
+  };
+}
+
+export function loadPlaylists(cwd) {
   try {
     const config = JSON.parse(
       readFileSync(join(cwd, ".pi", "music.json"), "utf8"),
     );
-    const configured = config.tracks?.exploring;
-    if (typeof configured !== "string" || configured.length === 0) return;
-    return isAbsolute(configured) ? configured : resolve(cwd, configured);
+    const configured = config.playlists ?? Object.fromEntries(
+      Object.entries(config.tracks ?? {}).map(([state, track]) => [state, [track]]),
+    );
+
+    return Object.fromEntries(
+      Object.entries(configured)
+        .map(([state, definition]) => [state, normalizePlaylist(cwd, definition)])
+        .filter((entry) => entry[1]),
+    );
   } catch {
-    return;
+    return {};
   }
 }
 
@@ -23,16 +47,22 @@ export function registerMusicExtension(
   pi,
   {
     createPlayer = createAfplayPlayer,
-    loadTrack = loadExploringTrack,
+    loadPlaylists: readPlaylists = loadPlaylists,
   } = {},
 ) {
   let runtime;
 
   function createRuntime(ctx) {
-    const track = loadTrack(ctx.cwd);
+    const playlists = readPlaylists(ctx.cwd);
     return {
-      track,
-      controller: createMusicController({ track, player: createPlayer() }),
+      playlists,
+      controller: createMusicController({
+        playlists,
+        player: createPlayer(),
+        onUnavailable(file) {
+          ctx.ui.notify(`Skipped unplayable track: ${file}`, "warning");
+        },
+      }),
     };
   }
 
@@ -62,12 +92,20 @@ export function registerMusicExtension(
       ctx.ui.notify("Music paused", "info");
     },
     resume: async (current, ctx) => {
-      if (!current.track) {
-        ctx.ui.notify("No exploring track configured", "warning");
+      if (!current.playlists.exploring) {
+        ctx.ui.notify("No exploring playlist configured", "warning");
         return;
       }
       await current.controller.resume();
       ctx.ui.notify("Music resumed", "info");
+    },
+    next: async (current, ctx) => {
+      if (!current.playlists.exploring) {
+        ctx.ui.notify("No exploring playlist configured", "warning");
+        return;
+      }
+      await current.controller.next();
+      ctx.ui.notify("Skipped to next track", "info");
     },
   };
 
@@ -81,7 +119,7 @@ export function registerMusicExtension(
     handler: async (args, ctx) => {
       const action = actions[args.trim().toLowerCase()];
       if (!action) {
-        ctx.ui.notify("Use /music pause or /music resume", "warning");
+        ctx.ui.notify("Use /music pause, /music resume, or /music next", "warning");
         return;
       }
 

@@ -36,3 +36,17 @@ test("the macOS player starts afplay and pauses, resumes, and stops it", async (
   ]]);
   assert.deepEqual(child.signals, ["SIGSTOP", "SIGCONT", "SIGTERM"]);
 });
+
+test("the macOS player reports an unplayable file", () => {
+  const child = fakeProcess();
+  const failures = [];
+  const player = createAfplayPlayer({ spawn: () => child });
+
+  player.play("/music/bad.wav", () => assert.fail("unexpected end"), (error) => {
+    failures.push(error);
+  });
+  child.emit("close", 1, null);
+
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].message, /exit 1/);
+});

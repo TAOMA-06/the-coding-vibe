@@ -4,16 +4,24 @@ export function createAfplayPlayer({ spawn = nodeSpawn } = {}) {
   let afplayChild;
 
   return {
-    play(file, onEnd = () => {}) {
+    play(file, onEnd = () => {}, onError = () => {}) {
       afplayChild?.kill("SIGTERM");
       afplayChild = spawn("/usr/bin/afplay", [file], {
         stdio: ["ignore", "ignore", "ignore"],
       });
 
       const current = afplayChild;
-      current.once("close", () => {
+      let spawnFailed = false;
+      current.once("error", (error) => {
+        spawnFailed = true;
         if (afplayChild === current) afplayChild = undefined;
-        onEnd();
+        onError(error);
+      });
+      current.once("close", (code, signal) => {
+        if (afplayChild === current) afplayChild = undefined;
+        if (spawnFailed || signal === "SIGTERM") return;
+        if (code === 0) onEnd();
+        else onError(new Error(`afplay exit ${code ?? signal}`));
       });
     },
 

@@ -1,5 +1,17 @@
 {
-  "tracks": {
-    "exploring": "./media/exploring.wav"
+  "playlists": {
+    "exploring": {
+      "tracks": [
+        "./media/exploring-1.wav",
+        "./media/exploring-2.wav"
+      ],
+      "mode": "random"
+    },
+    "advancing": {
+      "tracks": [
+        "/Users/me/Music/advancing.wav"
+      ],
+      "mode": "sequence"
+    }
   }
 }

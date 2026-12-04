@@ -61,6 +61,83 @@ test("resume continues the current track without replaying a missed signal", asy
   ]);
 });
 
+test("next uses the current playlist and a new state uses only its own playlist", async () => {
+  const player = recordingPlayer();
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["explore-a.wav", "explore-b.wav"], mode: "sequence" },
+      advancing: { tracks: ["advance.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.next();
+  await controller.applyFixedState("advancing");
+
+  assert.deepEqual(player.calls, [
+    ["play", "explore-a.wav"],
+    ["stop"],
+    ["play", "explore-b.wav"],
+    ["stop"],
+    ["play", "advance.wav"],
+  ]);
+});
+
+test("next stays silent while paused and starts the following track on resume", async () => {
+  const player = recordingPlayer();
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["first.wav", "second.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.pause();
+  await controller.next();
+  await controller.resume();
+
+  assert.deepEqual(player.calls, [
+    ["play", "first.wav"],
+    ["pause"],
+    ["stop"],
+    ["play", "second.wav"],
+  ]);
+});
+
+test("an unavailable track is skipped and reported once", async () => {
+  const calls = [];
+  const unavailable = [];
+  const player = {
+    play(file, _onEnd, onError) {
+      calls.push(["play", file]);
+      if (file === "bad.wav") onError(new Error("cannot play"));
+    },
+    pause() {},
+    resume() {},
+    stop() { calls.push(["stop"]); },
+  };
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["bad.wav", "good.wav"], mode: "sequence" },
+    },
+    player,
+    onUnavailable(file) { unavailable.push(file); },
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.next();
+
+  assert.deepEqual(calls, [
+    ["play", "bad.wav"],
+    ["play", "good.wav"],
+    ["stop"],
+    ["play", "good.wav"],
+  ]);
+  assert.deepEqual(unavailable, ["bad.wav"]);
+});
+
 test("a new exploring signal can play again after the configured track ends", async () => {
   let finish;
   const calls = [];
