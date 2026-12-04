@@ -38,5 +38,9 @@ export function createPlaylist({ tracks = [], mode = "sequence", random = Math.r
       sequenceQueue = sequenceQueue.filter((item) => item !== track);
       randomBag = randomBag.filter((item) => item !== track);
     },
+
+    hasTracks() {
+      return available.length > 0;
+    },
   };
 }

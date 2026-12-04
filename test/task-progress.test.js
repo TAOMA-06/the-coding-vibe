@@ -54,10 +54,45 @@ test("a task that stays blocked switches after five seconds and another task res
   assert.deepEqual(clock.delays(), [5000]);
   clock.runAll();
 
-  await progress.report({ action: "start", taskId: "button", state: "blocked", evidence: "repeated" });
+  await progress.report({ action: "start", taskId: "button", state: "exploring", evidence: "started button" });
+  clock.runAll();
+  await progress.report({ action: "progress", taskId: "button", state: "blocked", evidence: "repeated" });
   clock.runAll();
   await progress.report({ action: "resume", taskId: "login", evidence: "back to login" });
   clock.runAll();
 
-  assert.deepEqual(playback, ["exploring", "advancing", "blocked", "advancing"]);
+  assert.deepEqual(playback, ["exploring", "advancing", "exploring", "blocked", "advancing"]);
+});
+
+test("queued progress and a non-exploring start cannot replace the active task", async () => {
+  const progress = createTaskProgressCoordinator({
+    applyState: () => {},
+  });
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+
+  await assert.rejects(
+    progress.report({ action: "progress", taskId: "button", state: "blocked", evidence: "queued" }),
+    /inactive task/,
+  );
+  await assert.rejects(
+    progress.report({ action: "start", taskId: "button", state: "blocked", evidence: "not started" }),
+    /started task must be exploring/,
+  );
+});
+
+test("returning to the current state cancels a short-lived switch", async () => {
+  const clock = fakeClock();
+  const playback = [];
+  const progress = createTaskProgressCoordinator({
+    applyState: (state) => playback.push(state),
+    afterMs: (callback, delay) => clock.after(callback, delay),
+    cancel: (timer) => clock.cancel(timer),
+  });
+
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "progress", taskId: "login", state: "blocked", evidence: "repeated" });
+  await progress.report({ action: "progress", taskId: "login", state: "exploring", evidence: "restored" });
+  clock.runAll();
+
+  assert.deepEqual(playback, ["exploring"]);
 });

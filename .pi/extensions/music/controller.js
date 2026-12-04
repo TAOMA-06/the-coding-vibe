@@ -77,6 +77,10 @@ export function createMusicController({
     const version = ++transitionVersion;
     if (manuallyPaused) return false;
     if (activePlayback?.state === state) return true;
+    if (!playlistByState.get(state)?.hasTracks()) {
+      await stopActiveTrack();
+      return false;
+    }
 
     await stopActiveTrack({ keepAudioForCrossfade: player.supportsCrossfade });
     if (version !== transitionVersion || manuallyPaused || latestState !== state) {

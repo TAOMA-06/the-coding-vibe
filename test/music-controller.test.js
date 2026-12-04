@@ -81,6 +81,25 @@ test("a crossfade-capable player replaces state music without stopping between t
   ]);
 });
 
+test("an unconfigured state stops retained audio instead of replacing the song", async () => {
+  const player = recordingPlayer();
+  player.supportsCrossfade = true;
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["exploring.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.applyFixedState("silent");
+
+  assert.deepEqual(player.calls, [
+    ["play", "exploring.wav"],
+    ["stop"],
+  ]);
+});
+
 test("next uses the current playlist and a new state uses only its own playlist", async () => {
   const player = recordingPlayer();
   const controller = createMusicController({

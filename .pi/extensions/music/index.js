@@ -3,7 +3,7 @@ import { isAbsolute, join, resolve } from "node:path";
 
 import { createMacAudioPlayer } from "./mac-audio-player.js";
 import { createMusicController } from "./controller.js";
-import { createTaskProgressCoordinator } from "./task-progress.js";
+import { createTaskProgressCoordinator, TASK_STATES } from "./task-progress.js";
 
 const FIXED_STATE_EVENT = "music:fixed-state:v1";
 
@@ -105,13 +105,26 @@ export function registerMusicExtension(
     name: "music_report_task",
     label: "Report task music state",
     description: "Report a real task-state change only when there is evidence.",
-    promptGuidelines: "Use music_report_task when the current task starts, makes verified progress, becomes repeatedly blocked, or resumes a previous task. Do not use it for one failed test, elapsed time, a guess, or an unchanged state.",
+    promptGuidelines: [
+      "Use music_report_task for the active task when a new work instruction actually starts, verified progress is made, the same obstacle repeatedly appears without new evidence, or a known task resumes.",
+      "Do not use music_report_task for one failed test, elapsed time, a guess, a clarification reply, or an unchanged state; blocked requires repeated attempts with no new evidence.",
+    ],
+    outputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string" },
+        state: { type: "string", enum: TASK_STATES },
+        evidence: { type: "string" },
+      },
+      required: ["taskId", "state", "evidence"],
+      additionalProperties: false,
+    },
     parameters: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["start", "progress", "resume"] },
         taskId: { type: "string", minLength: 1 },
-        state: { type: "string", enum: ["exploring", "advancing", "blocked"] },
+        state: { type: "string", enum: TASK_STATES },
         evidence: { type: "string", minLength: 1 },
       },
       required: ["action", "taskId", "evidence"],

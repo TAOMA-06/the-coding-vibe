@@ -55,6 +55,8 @@ test("the agent report tool starts and buffers task progress", async () => {
   await pi.handlers.get("session_start")({}, ctx);
   assert.deepEqual(player.calls, []);
   const tool = pi.tools.get("music_report_task");
+  assert.ok(Array.isArray(tool.promptGuidelines));
+  assert.equal(tool.outputSchema.properties.evidence.type, "string");
   await tool.execute("1", {
     action: "start",
     taskId: "login",

@@ -1,4 +1,5 @@
-const VALID_STATES = new Set(["exploring", "advancing", "blocked"]);
+export const TASK_STATES = ["exploring", "advancing", "blocked"];
+const VALID_STATES = new Set(TASK_STATES);
 
 export function createTaskProgressCoordinator({
   applyState,
@@ -7,6 +8,7 @@ export function createTaskProgressCoordinator({
   settleDelayMs = 5000,
 }) {
   const taskStates = new Map();
+  let currentTaskId;
   let playbackState;
   let desiredState;
   let pendingTimer;
@@ -60,12 +62,23 @@ export function createTaskProgressCoordinator({
       if (action === "resume") {
         const remembered = taskStates.get(taskId);
         if (!remembered) throw new Error(`Cannot resume unknown task: ${taskId}`);
+        currentTaskId = taskId;
         await requestPlayback(remembered);
         return { taskId, state: remembered, evidence };
       }
 
-      if (action !== "start" && action !== "progress") {
-        throw new Error(`Unknown task action: ${action}`);
+      if (action === "start") {
+        if (state !== "exploring") throw new Error("A started task must be exploring");
+        if (taskStates.has(taskId)) throw new Error(`Task already exists: ${taskId}`);
+        currentTaskId = taskId;
+        taskStates.set(taskId, state);
+        await requestPlayback(state);
+        return { taskId, state, evidence };
+      }
+
+      if (action !== "progress") throw new Error(`Unknown task action: ${action}`);
+      if (taskId !== currentTaskId) {
+        throw new Error(`Cannot report progress for inactive task: ${taskId}`);
       }
       if (!VALID_STATES.has(state)) throw new Error(`Unknown task state: ${state}`);
 
