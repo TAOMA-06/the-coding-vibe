@@ -27,10 +27,10 @@ export function createMusicController({
   let latestState;
   let transitionVersion = 0;
 
-  async function stopActiveTrack() {
+  async function stopActiveTrack({ keepAudioForCrossfade = false } = {}) {
     if (!activePlayback) return false;
     activePlayback = undefined;
-    await player.stop();
+    if (!keepAudioForCrossfade) await player.stop();
     return true;
   }
 
@@ -78,7 +78,7 @@ export function createMusicController({
     if (manuallyPaused) return false;
     if (activePlayback?.state === state) return true;
 
-    await stopActiveTrack();
+    await stopActiveTrack({ keepAudioForCrossfade: player.supportsCrossfade });
     if (version !== transitionVersion || manuallyPaused || latestState !== state) {
       return false;
     }
@@ -136,7 +136,9 @@ export function createMusicController({
       }
       pendingPlayback = { state, track: pendingTrack };
 
-      await stopActiveTrack();
+      await stopActiveTrack({
+        keepAudioForCrossfade: !manuallyPaused && player.supportsCrossfade,
+      });
       if (manuallyPaused) return true;
       if (version !== transitionVersion || latestState !== state) return false;
 
@@ -148,6 +150,7 @@ export function createMusicController({
     async shutdown() {
       transitionVersion += 1;
       await stopActiveTrack();
+      await player.destroy?.();
     },
   };
 }

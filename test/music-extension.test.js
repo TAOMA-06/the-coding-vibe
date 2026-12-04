@@ -7,12 +7,15 @@ import { recordingPlayer } from "./helpers/player.js";
 function fakePi() {
   const handlers = new Map();
   const commands = new Map();
+  const tools = new Map();
   const eventHandlers = new Map();
   return {
     handlers,
     commands,
+    tools,
     on(name, handler) { handlers.set(name, handler); },
     registerCommand(name, command) { commands.set(name, command); },
+    registerTool(tool) { tools.set(tool.name, tool); },
     events: {
       on(name, handler) { eventHandlers.set(name, handler); },
       emit(name, data) { return eventHandlers.get(name)?.(data); },
@@ -30,6 +33,50 @@ function context() {
     },
   };
 }
+
+test("the agent report tool starts and buffers task progress", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  const timers = [];
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+      blocked: { tracks: ["/music/blocked.wav"], mode: "sequence" },
+    }),
+    afterMs(callback, delay) {
+      timers.push({ callback, delay });
+      return timers.length;
+    },
+    cancel() {},
+  });
+  const ctx = context();
+
+  await pi.handlers.get("session_start")({}, ctx);
+  assert.deepEqual(player.calls, []);
+  const tool = pi.tools.get("music_report_task");
+  await tool.execute("1", {
+    action: "start",
+    taskId: "login",
+    state: "exploring",
+    evidence: "开始调查",
+  });
+  await tool.execute("2", {
+    action: "progress",
+    taskId: "login",
+    state: "blocked",
+    evidence: "同一障碍反复出现且没有新线索",
+  });
+
+  assert.deepEqual(player.calls, [["play", "/music/exploring.wav"]]);
+  assert.equal(timers[0].delay, 5000);
+  await timers[0].callback();
+  assert.deepEqual(player.calls, [
+    ["play", "/music/exploring.wav"],
+    ["stop"],
+    ["play", "/music/blocked.wav"],
+  ]);
+});
 
 test("natural completion rotates at the Pi extension boundary", async () => {
   const pi = fakePi();
@@ -57,6 +104,7 @@ test("natural completion rotates at the Pi extension boundary", async () => {
   const ctx = context();
 
   await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
   playback[0].onEnd();
   playback[1].onEnd();
   await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
@@ -103,6 +151,7 @@ test("different playback modes, recovery, and pause skip work through Pi events"
     const ctx = context();
 
     await pi.handlers.get("session_start")({}, ctx);
+    await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
     playback[0].onEnd();
     await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
     await pi.commands.get("music").handler("pause", ctx);
@@ -157,6 +206,7 @@ test("the same bad path is reported once across states", async () => {
   const ctx = context();
 
   await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
   await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
 
   assert.equal(ctx.notices.length, 1);
@@ -184,6 +234,7 @@ test("an all-unplayable current playlist stops old music without fallback", asyn
   const ctx = context();
 
   await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
   await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
 
   assert.deepEqual(calls, [
@@ -238,6 +289,7 @@ test("the Pi extension plays on its fixed exploring signal and honors pause and 
   const ctx = context();
 
   await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
   await pi.commands.get("music").handler("pause", ctx);
   await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
   await pi.commands.get("music").handler("resume", ctx);

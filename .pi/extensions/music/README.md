@@ -1,37 +1,40 @@
 # Pi 当前任务配乐
 
-该项目本地扩展把 Pi 会话启动时的固定 `exploring` 信号映射到一张本地歌单；其他状态的歌单可通过扩展事件预先配置，真实任务跟随由后续切片接入。
+该项目本地扩展让当前 agent 在有证据时上报任务进度，插件再根据任务状态播放独立的本地歌单。扩展本身不从耗时、普通报错、聊天问句或关键词推测进展。
 
 ## 配置
 
-复制项目根目录的 `.pi/music.example.json` 为 `.pi/music.json`，按状态配置歌单。绝对路径和相对项目根目录的路径都可以；真实配置文件已被 Git 忽略。每张歌单可使用 `sequence` 顺序循环，或 `random` 随机轮播。
+复制项目根目录的 `.pi/music.example.json` 为 `.pi/music.json`。绝对路径和相对项目根目录的路径都可以；真实配置文件已被 Git 忽略。
 
 ```json
 {
   "playlists": {
-    "exploring": {
-      "tracks": ["./media/exploring-1.wav", "./media/exploring-2.wav"],
-      "mode": "random"
-    },
-    "advancing": {
-      "tracks": ["/Users/me/Music/advancing.wav"],
-      "mode": "sequence"
-    }
+    "exploring": { "tracks": ["./media/exploring.wav"], "mode": "random" },
+    "advancing": { "tracks": ["/Users/me/Music/advancing.wav"], "mode": "sequence" },
+    "blocked": { "tracks": ["./media/blocked.wav"], "mode": "sequence" }
   }
 }
 ```
 
-旧版单曲配置 `tracks.exploring` 仍可读取。Pi 信任项目后，重新加载或重启会话。未配置某状态时，该状态保持安静。
+每张歌单可用 `sequence` 顺序循环或 `random` 随机轮播。未配置的状态保持安静。旧版 `tracks.exploring` 单曲配置仍可读取。
+
+## Agent 上报
+
+扩展注册 `music_report_task`。Agent 只在真实任务开始、获得可验证进展、反复受阻或恢复旧任务时调用，并附上任务 ID 和简短依据。`progress` 改变当前任务；`start` 建立新工作指令；`resume` 只恢复已经知道的任务。一次测试失败、慢构建、没有新证据的等待和猜想都不会自动改变配乐。
+
+首次有效上报立即播放。已经播放时，普通状态至少保持 5 秒才切歌；中途恢复原状态会取消切换。任务 ID 的状态独立保存，因此插单结束后能接续原任务，而不会串用插单进度。
 
 ## 命令
 
 - `/music pause`：立即暂停，自动状态变化不会恢复。
-- `/music resume`：继续当前音频；若暂停时任务状态变了，或已被 `/music next` 跳过，则按最新状态开始下一首。
-- `/music next`：跳到当前状态歌单的下一项，不改变状态；暂停时只登记跳过，恢复时才开始新曲。
+- `/music resume`：继续当前音频；若暂停时任务状态变了，或已跳过，则按最新状态开始。
+- `/music next`：跳过当前状态歌单的一项；暂停时只登记跳过，恢复时才出声。
 
-不可播文件会被从本次会话歌单中移除，并在终端提示一次；仍有可播文件时自动切到下一首。整张歌单不可播时停止出声，不使用其他状态的曲目替代。
+不可播文件会在本次会话移除并提示一次，仍有可播项时自动继续。整张歌单不可播时停声，不回退其他状态的曲目。
 
-macOS 使用系统自带 `/usr/bin/afplay`。暂停和恢复通过进程信号实现，不打开其他播放器。
+## macOS 播放
+
+普通换歌使用一个长驻的 Swift/AVFoundation 辅助进程：新旧曲同时做约 3 秒真实音量渐变，旧曲淡完后停止。暂停、恢复和跨窗口进程清理通过辅助进程完成。项目不接管系统音量，也不需要第三方音频依赖。
 
 ## 验证
 
@@ -40,15 +43,4 @@ npm test
 npm run check
 ```
 
-自动测试把固定状态、命令和时间送入公开控制器/扩展边界，用假播放器检查播放行为。
-
-## macOS 试听步骤
-
-用不同的可辨认音频准备三项歌单，并把第一项故意指向不存在的文件：
-
-1. 启动真实 Pi。缺失文件应只提示一次并自动播放第二项。
-2. 运行 `/music next`，应立即播放第三项。
-3. 运行 `/music pause`，再连续两次运行 `/music next`；暂停期间不得出现新进程。
-4. 运行 `/music resume`，应从两次跳过后的曲目继续，不会补播中间曲目。
-
-已用临时 WAV 在 macOS 的真实 Pi/RPC 会话走读：缺失曲目跳到第二项，`/music next` 切到第三项；暂停后的连续跳过保持无 `afplay` 进程，恢复时按两次跳过后的顺序继续。详细环境与结果记录在对应 GitHub 工单。
+自动测试通过 Pi 扩展边界，使用可控时钟验证 5 秒缓冲和任务恢复，用可控播放器验证随机/顺序轮播、自然结束、连续跳过、失败降级与约 3 秒的渐变命令。`npm run check` 还编译检查 Swift 辅助进程。真实 macOS 试听记录写在对应 GitHub 工单。

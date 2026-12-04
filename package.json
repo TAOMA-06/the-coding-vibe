@@ -4,6 +4,6 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check .pi/extensions/music/afplay-player.js && node --check .pi/extensions/music/controller.js && node --check .pi/extensions/music/index.js && node --check .pi/extensions/music/playlist.js"
+    "check": "node --check .pi/extensions/music/controller.js && node --check .pi/extensions/music/index.js && node --check .pi/extensions/music/playlist.js && node --check .pi/extensions/music/mac-audio-player.js && node --check .pi/extensions/music/task-progress.js && swiftc -typecheck .pi/extensions/music/mac-audio-player.swift"
   }
 }

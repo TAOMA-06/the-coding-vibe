@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
-import { createAfplayPlayer } from "./afplay-player.js";
+import { createMacAudioPlayer } from "./mac-audio-player.js";
 import { createMusicController } from "./controller.js";
+import { createTaskProgressCoordinator } from "./task-progress.js";
 
 const FIXED_STATE_EVENT = "music:fixed-state:v1";
 
@@ -46,21 +47,31 @@ export function loadPlaylists(cwd) {
 export function registerMusicExtension(
   pi,
   {
-    createPlayer = createAfplayPlayer,
+    createPlayer = createMacAudioPlayer,
     loadPlaylists: readPlaylists = loadPlaylists,
+    afterMs = setTimeout,
+    cancel = clearTimeout,
   } = {},
 ) {
   let runtime;
 
   function createRuntime(ctx) {
     const playlists = readPlaylists(ctx.cwd);
+    const controller = createMusicController({
+      playlists,
+      player: createPlayer({
+        onActivity: (activity) => pi.events.emit("music:playback:v1", activity),
+      }),
+      onUnavailable(file) {
+        ctx.ui.notify(`Skipped unplayable track: ${file}`, "warning");
+      },
+    });
     return {
-      controller: createMusicController({
-        playlists,
-        player: createPlayer(),
-        onUnavailable(file) {
-          ctx.ui.notify(`Skipped unplayable track: ${file}`, "warning");
-        },
+      controller,
+      progress: createTaskProgressCoordinator({
+        applyState: (state) => controller.applyFixedState(state),
+        afterMs,
+        cancel,
       }),
     };
   }
@@ -71,18 +82,50 @@ export function registerMusicExtension(
   }
 
   pi.on("session_start", async (_event, ctx) => {
+    runtime?.progress.shutdown();
     await runtime?.controller.shutdown();
     runtime = createRuntime(ctx);
-    await runtime.controller.applyFixedState("exploring");
   });
 
   pi.on("session_shutdown", async () => {
+    runtime?.progress.shutdown();
     await runtime?.controller.shutdown();
     runtime = undefined;
   });
 
   pi.events.on(FIXED_STATE_EVENT, async (data) => {
     if (data?.state) await runtime?.controller.applyFixedState(data.state);
+  });
+
+  pi.events.on("music:task-report:v1", async (data) => {
+    if (data) await runtime?.progress.report(data);
+  });
+
+  pi.registerTool({
+    name: "music_report_task",
+    label: "Report task music state",
+    description: "Report a real task-state change only when there is evidence.",
+    promptGuidelines: "Use music_report_task when the current task starts, makes verified progress, becomes repeatedly blocked, or resumes a previous task. Do not use it for one failed test, elapsed time, a guess, or an unchanged state.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["start", "progress", "resume"] },
+        taskId: { type: "string", minLength: 1 },
+        state: { type: "string", enum: ["exploring", "advancing", "blocked"] },
+        evidence: { type: "string", minLength: 1 },
+      },
+      required: ["action", "taskId", "evidence"],
+      additionalProperties: false,
+    },
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const current = await getRuntime(ctx);
+      const report = await current.progress.report(params);
+      return {
+        content: [{ type: "text", text: `Task music state: ${report.state}` }],
+        details: report,
+        structuredContent: report,
+      };
+    },
   });
 
   const actions = {

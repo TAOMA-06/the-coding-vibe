@@ -61,6 +61,26 @@ test("resume continues the current track without replaying a missed signal", asy
   ]);
 });
 
+test("a crossfade-capable player replaces state music without stopping between tracks", async () => {
+  const player = recordingPlayer();
+  player.supportsCrossfade = true;
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["exploring.wav"], mode: "sequence" },
+      advancing: { tracks: ["advancing.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.applyFixedState("advancing");
+
+  assert.deepEqual(player.calls, [
+    ["play", "exploring.wav"],
+    ["play", "advancing.wav"],
+  ]);
+});
+
 test("next uses the current playlist and a new state uses only its own playlist", async () => {
   const player = recordingPlayer();
   const controller = createMusicController({
