@@ -183,6 +183,198 @@ test("a real Pi prompt switches immediately and restores without a new task", as
   ]);
 });
 
+test("bare /music takes ownership and starts the first available exploring track", async () => {
+  const authorityCalls = [];
+  const pi = fakePi();
+  const player = {
+    calls: [],
+    play(file, _onEnd, onError) {
+      this.calls.push(["play", file]);
+      if (file.endsWith("bad.wav")) onError(new Error("cannot play"));
+    },
+    pause() {},
+    resume() {},
+    stop() {},
+  };
+  registerMusicExtension(pi, {
+    createAuthority: () => ({
+      start() {},
+      acquire() { authorityCalls.push("acquire"); return false; },
+      take() { authorityCalls.push("take"); return true; },
+      release() {},
+    }),
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: {
+        tracks: ["/music/bad.wav", "/music/exploring.wav"],
+        mode: "sequence",
+      },
+    }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+
+  const command = pi.commands.get("music");
+  assert.match(command.description, /play/i);
+  await command.handler("   ", ctx);
+
+  assert.deepEqual(authorityCalls, ["acquire", "take"]);
+  assert.deepEqual(player.calls, [
+    ["play", "/music/bad.wav"],
+    ["play", "/music/exploring.wav"],
+  ]);
+  assert.deepEqual(ctx.notices, [["Music playing", "info"]]);
+});
+
+test("bare /music restores the remembered task instead of exploring", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+      advancing: { tracks: ["/music/advancing.wav"], mode: "sequence" },
+    }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("agent_start")({});
+  const tool = pi.tools.get("music_report_task");
+  await tool.execute("1", {
+    action: "start", taskId: "login", state: "exploring", evidence: "started",
+  });
+  await tool.execute("2", {
+    action: "progress", taskId: "login", state: "advancing", evidence: "verified progress",
+  });
+  await pi.handlers.get("agent_settled")({});
+  await pi.commands.get("music").handler("", ctx);
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/exploring.wav"],
+    ["stop"],
+    ["play", "/music/advancing.wav"],
+  ]);
+});
+
+test("bare /music resumes a manually paused task", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+    }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("agent_start")({});
+  await pi.tools.get("music_report_task").execute("1", {
+    action: "start", taskId: "login", state: "exploring", evidence: "started",
+  });
+  await pi.commands.get("music").handler("pause", ctx);
+  await pi.commands.get("music").handler("", ctx);
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/exploring.wav"],
+    ["pause"],
+    ["resume"],
+  ]);
+});
+
+test("manual exploring preview keeps pause, resume, and next available after cancellation", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: {
+        tracks: ["/music/exploring-a.wav", "/music/exploring-b.wav"],
+        mode: "sequence",
+      },
+    }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("agent_start")({});
+  const tool = pi.tools.get("music_report_task");
+  await tool.execute("1", {
+    action: "start", taskId: "login", state: "exploring", evidence: "started",
+  });
+  await tool.execute("2", {
+    action: "cancel", taskId: "login", evidence: "cancelled",
+  });
+
+  await pi.commands.get("music").handler("", ctx);
+  await pi.commands.get("music").handler("pause", ctx);
+  await pi.commands.get("music").handler("resume", ctx);
+  await pi.commands.get("music").handler("next", ctx);
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/exploring-a.wav"],
+    ["stop"],
+    ["play", "/music/exploring-b.wav"],
+    ["pause"],
+    ["resume"],
+    ["stop"],
+    ["play", "/music/exploring-a.wav"],
+  ]);
+});
+
+test("bare /music warns once when exploring is absent or unplayable", async (t) => {
+  await t.test("absent", async () => {
+    const pi = fakePi();
+    const player = recordingPlayer();
+    registerMusicExtension(pi, {
+      createPlayer: () => player,
+      loadPlaylists: () => ({}),
+    });
+    const ctx = context();
+    await pi.handlers.get("session_start")({}, ctx);
+
+    await pi.commands.get("music").handler("", ctx);
+
+    assert.deepEqual(player.calls, []);
+    assert.equal(ctx.notices.length, 1);
+    assert.equal(ctx.notices[0][1], "warning");
+    assert.match(ctx.notices[0][0], /exploring playlist.*missing or has no playable tracks/);
+  });
+
+  await t.test("unplayable", async () => {
+    const pi = fakePi();
+    const player = {
+      play(file, _onEnd, onError) {
+        this.calls.push(["play", file]);
+        onError(new Error("cannot play"));
+      },
+      pause() {},
+      resume() {},
+      stop() {},
+      calls: [],
+    };
+    registerMusicExtension(pi, {
+      createPlayer: () => player,
+      loadPlaylists: () => ({
+        exploring: {
+          tracks: ["/music/bad-a.wav", "/music/bad-b.wav"],
+          mode: "sequence",
+        },
+      }),
+    });
+    const ctx = context();
+    await pi.handlers.get("session_start")({}, ctx);
+
+    await pi.commands.get("music").handler("", ctx);
+
+    assert.deepEqual(player.calls, [
+      ["play", "/music/bad-a.wav"],
+      ["play", "/music/bad-b.wav"],
+    ]);
+    assert.equal(ctx.notices.length, 1);
+    assert.equal(ctx.notices[0][1], "warning");
+    assert.doesNotMatch(ctx.notices[0][0], /Music playing/);
+  });
+});
+
 test("manual pause does not replay a missed cue", async () => {
   const pi = fakePi();
   const player = recordingPlayer();

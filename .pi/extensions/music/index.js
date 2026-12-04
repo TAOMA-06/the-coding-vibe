@@ -235,6 +235,28 @@ export function registerMusicExtension(
     },
   });
 
+  async function startPlayback(current, ctx) {
+    if (!await current.authority.acquire()) await current.authority.take();
+    const unavailableOptions = { suppressUnavailableWarning: true };
+    let started = await current.progress.reactivate(unavailableOptions);
+    if (!started) {
+      started = await current.controller.applyFixedState("exploring", {
+        ...unavailableOptions,
+        force: true,
+      });
+      if (started) current.progress.enableManualPlayback();
+    }
+
+    if (started) {
+      ctx.ui.notify("Music playing", "info");
+    } else {
+      ctx.ui.notify(
+        "Music could not start: the configured exploring playlist is missing or has no playable tracks",
+        "warning",
+      );
+    }
+  }
+
   const actions = {
     pause: async (current, ctx) => {
       await current.controller.pause();
@@ -261,16 +283,21 @@ export function registerMusicExtension(
   };
 
   pi.registerCommand("music", {
-    description: "Control current-task music",
+    description: "Play current-task music, or control playback",
     getArgumentCompletions(prefix) {
       return Object.keys(actions)
         .filter((value) => value.startsWith(prefix))
         .map((value) => ({ value, label: value }));
     },
     handler: async (args, ctx) => {
-      const action = actions[args.trim().toLowerCase()];
+      const name = args.trim().toLowerCase();
+      if (!name) {
+        await startPlayback(await getRuntime(ctx), ctx);
+        return;
+      }
+      const action = actions[name];
       if (!action) {
-        ctx.ui.notify("Use /music pause, /music resume, /music next, or /music take", "warning");
+        ctx.ui.notify("Use /music, /music pause, /music resume, /music next, or /music take", "warning");
         return;
       }
 

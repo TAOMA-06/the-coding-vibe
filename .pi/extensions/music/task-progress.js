@@ -311,18 +311,22 @@ export function createTaskProgressCoordinator({
       return resumeAllowed && !(transientState === "waiting" && transientOptions?.oneShot);
     },
 
+    enableManualPlayback() {
+      resumeAllowed = true;
+    },
+
     async abort() {
       await stopPlayback();
     },
 
-    async reactivate() {
+    async reactivate(options = {}) {
       const state = transientState === "waiting" || transientState === "celebrating"
         ? transientState
         : taskStates.get(currentTaskId);
       const tasklessPrompt = !currentTaskId && transientState === "waiting";
       if (!state || (!currentTaskId && !tasklessPrompt) || transientOptions?.consumed) return false;
       clearPending();
-      await commit(state, { ...transientOptions, force: true });
+      await commit(state, { ...transientOptions, ...options, force: true });
       return playbackState === state;
     },
 

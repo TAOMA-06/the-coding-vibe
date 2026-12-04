@@ -69,7 +69,10 @@ export function createMusicController({
       (error) => {
         if (!finishPlayback(playback)) return;
         playlistByState.get(state)?.removeUnavailable(trackToPlay);
-        if (!reportedUnavailable.has(trackToPlay)) {
+        if (
+          !options.suppressUnavailableWarning &&
+          !reportedUnavailable.has(trackToPlay)
+        ) {
           reportedUnavailable.add(trackToPlay);
           onUnavailable(trackToPlay, error);
         }

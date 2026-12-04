@@ -9,7 +9,7 @@ A project-local Pi extension that plays local music according to the agent's cur
 - Automatic waiting music for Pi UI prompts.
 - Sequence and shuffled playlist modes.
 - Three-second crossfades between tracks on macOS.
-- Manual pause, resume, skip, and playback ownership controls.
+- One-command playback start, plus manual pause, resume, skip, and playback ownership controls.
 - Shared per-user playback ownership across multiple Pi sessions.
 - Automatic removal of unplayable tracks from the current session.
 - No music files, cloud service, or third-party audio dependency required by the extension itself.
@@ -110,6 +110,7 @@ Pi's `ui_prompt_start` and `ui_prompt_end` events also enter and leave the waiti
 
 ## Commands
 
+- `/music`: acquire playback ownership and immediately play. Resume the current or latest remembered playable task when one exists; otherwise start the configured `exploring` playlist as a manual preview. If `exploring` is missing or no track can be played, the command stays silent and shows a warning.
 - `/music pause`: pause immediately. Automatic task updates do not resume paused playback.
 - `/music resume`: resume the current audio, or start the latest state if playback should have changed while paused.
 - `/music next`: skip to the next item in the current playlist. While paused, the skip takes effect on resume.
