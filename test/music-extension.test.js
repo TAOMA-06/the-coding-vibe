@@ -80,6 +80,54 @@ test("the agent report tool starts and buffers task progress", async () => {
   ]);
 });
 
+test("only the agent's active task reports can switch task ownership", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  const timers = [];
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+      blocked: { tracks: ["/music/blocked.wav"], mode: "sequence" },
+    }),
+    afterMs(callback) {
+      const timer = { callback, cancelled: false };
+      timers.push(timer);
+      return timer;
+    },
+    cancel(timer) { timer.cancelled = true; },
+  });
+  const ctx = context();
+  const flush = async () => {
+    const timer = timers.findLast((item) => !item.cancelled);
+    timer.cancelled = true;
+    await timer.callback();
+  };
+
+  await pi.handlers.get("session_start")({}, ctx);
+  const tool = pi.tools.get("music_report_task");
+  await tool.execute("1", { action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await assert.rejects(
+    tool.execute("2", { action: "progress", taskId: "queued", state: "blocked", evidence: "not active" }),
+    /inactive task/,
+  );
+  await tool.execute("3", { action: "progress", taskId: "login", state: "blocked", evidence: "clarified failure" });
+  await tool.execute("4", { action: "progress", taskId: "login", state: "exploring", evidence: "clarification restored direction" });
+  await tool.execute("5", { action: "start", taskId: "button", state: "exploring", evidence: "button task actually started" });
+  await tool.execute("6", { action: "progress", taskId: "button", state: "blocked", evidence: "repeated" });
+  await flush();
+  await tool.execute("7", { action: "resume", taskId: "login", evidence: "back to login" });
+  await flush();
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/exploring.wav"],
+    ["stop"],
+    ["play", "/music/blocked.wav"],
+    ["stop"],
+    ["play", "/music/exploring.wav"],
+  ]);
+});
+
 test("natural completion rotates at the Pi extension boundary", async () => {
   const pi = fakePi();
   const calls = [];

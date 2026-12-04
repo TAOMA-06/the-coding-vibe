@@ -81,6 +81,64 @@ test("a crossfade-capable player replaces state music without stopping between t
   ]);
 });
 
+test("an exhausted crossfade candidate stops retained audio", async () => {
+  const calls = [];
+  const player = {
+    supportsCrossfade: true,
+    play(file, _onEnd, onError) {
+      calls.push(["play", file]);
+      if (file === "bad.wav") onError(new Error("cannot play"));
+    },
+    pause() { calls.push(["pause"]); },
+    resume() {},
+    stop() { calls.push(["stop"]); },
+  };
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["good.wav"], mode: "sequence" },
+      advancing: { tracks: ["bad.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.applyFixedState("advancing");
+
+  assert.deepEqual(calls, [
+    ["play", "good.wav"],
+    ["play", "bad.wav"],
+    ["stop"],
+  ]);
+});
+
+test("pause owns retained audio while a crossfade transition is starting", async () => {
+  const calls = [];
+  const player = {
+    supportsCrossfade: true,
+    play(file) { calls.push(["play", file]); },
+    pause() { calls.push(["pause"]); },
+    resume() {},
+    stop() { calls.push(["stop"]); },
+  };
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["good.wav"], mode: "sequence" },
+      advancing: { tracks: ["next.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  const changing = controller.applyFixedState("advancing");
+  await controller.pause();
+  await changing;
+
+  assert.deepEqual(calls, [
+    ["play", "good.wav"],
+    ["pause"],
+  ]);
+});
+
 test("an unconfigured state stops retained audio instead of replacing the song", async () => {
   const player = recordingPlayer();
   player.supportsCrossfade = true;

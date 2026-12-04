@@ -21,14 +21,15 @@ export function createTaskProgressCoordinator({
   }
 
   async function commit(state) {
-    playbackState = state;
-    await applyState(state);
+    const result = applyState(state);
+    const applied = result?.then ? await result : result;
+    playbackState = applied === false ? null : state;
   }
 
   async function requestPlayback(state) {
     desiredState = state;
 
-    if (playbackState === undefined) {
+    if (playbackState === undefined || playbackState === null) {
       clearPending();
       await commit(state);
       return;

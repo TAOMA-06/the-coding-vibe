@@ -64,6 +64,25 @@ test("a task that stays blocked switches after five seconds and another task res
   assert.deepEqual(playback, ["exploring", "advancing", "exploring", "blocked", "advancing"]);
 });
 
+test("the first playable state does not wait five seconds after a silent state", async () => {
+  const clock = fakeClock();
+  const playback = [];
+  const progress = createTaskProgressCoordinator({
+    applyState(state) {
+      playback.push(state);
+      return state !== "exploring";
+    },
+    afterMs: (callback, delay) => clock.after(callback, delay),
+    cancel: (timer) => clock.cancel(timer),
+  });
+
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "progress", taskId: "login", state: "advancing", evidence: "verified" });
+
+  assert.deepEqual(playback, ["exploring", "advancing"]);
+  assert.deepEqual(clock.delays(), []);
+});
+
 test("queued progress and a non-exploring start cannot replace the active task", async () => {
   const progress = createTaskProgressCoordinator({
     applyState: () => {},

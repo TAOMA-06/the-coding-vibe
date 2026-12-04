@@ -29,8 +29,9 @@ export function createMusicController({
 
   async function stopActiveTrack({ keepAudioForCrossfade = false } = {}) {
     if (!activePlayback) return false;
+    if (keepAudioForCrossfade) return true;
     activePlayback = undefined;
-    if (!keepAudioForCrossfade) await player.stop();
+    await player.stop();
     return true;
   }
 
@@ -57,7 +58,10 @@ export function createMusicController({
           reportedUnavailable.add(trackToPlay);
           onUnavailable(trackToPlay, error);
         }
-        if (!manuallyPaused && latestState === state) void playNext(state);
+        void (async () => {
+          if (!manuallyPaused && latestState === state && await playNext(state)) return;
+          if (player.supportsCrossfade) await player.stop();
+        })();
       },
     );
     return true;
