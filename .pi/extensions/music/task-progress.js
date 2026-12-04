@@ -30,6 +30,7 @@ export function createTaskProgressCoordinator({
   let waitingReturnState;
   let resumeAllowed = true;
   let drainingCelebration = false;
+  let celebrationVerified = false;
   let pendingTimer;
   let pendingState;
 
@@ -112,6 +113,7 @@ export function createTaskProgressCoordinator({
         clearPending();
         resumeAllowed = true;
         drainingCelebration = false;
+        celebrationVerified = false;
         currentTaskId = taskId;
         transientState = undefined;
         transientOptions = undefined;
@@ -128,6 +130,7 @@ export function createTaskProgressCoordinator({
         if (drainingCelebration) await stopPlayback();
         resumeAllowed = true;
         drainingCelebration = false;
+        celebrationVerified = false;
         currentTaskId = taskId;
         transientState = undefined;
         transientOptions = undefined;
@@ -143,8 +146,9 @@ export function createTaskProgressCoordinator({
       if (action === "progress") {
         if (!VALID_STATES.has(state)) throw new Error(`Unknown task state: ${state}`);
         taskStates.set(taskId, state);
+        celebrationVerified = false;
         if (transientState === "waiting") {
-          if (waitingReturnState !== "celebrating") waitingReturnState = state;
+          waitingReturnState = state;
           return { taskId, state, action, evidence };
         }
         transientState = undefined;
@@ -193,10 +197,11 @@ export function createTaskProgressCoordinator({
       }
 
       if (action === "celebrate") {
-        if (transientState === "celebrating") {
+        if (celebrationVerified) {
           return { taskId, state: "celebrating", action, evidence };
         }
         clearPending();
+        celebrationVerified = true;
         transientState = "celebrating";
         transientOptions = undefined;
         waitingTaskId = undefined;
@@ -211,6 +216,7 @@ export function createTaskProgressCoordinator({
         const nextState = state ?? remembered;
         if (!VALID_STATES.has(nextState)) throw new Error(`Unknown task state: ${nextState}`);
         taskStates.set(taskId, nextState);
+        celebrationVerified = false;
         clearPending();
         transientState = undefined;
         transientOptions = undefined;

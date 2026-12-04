@@ -87,7 +87,7 @@ export function registerMusicExtension(
     const authority = createAuthority({
       cwd: ctx.cwd,
       sessionId,
-      ownerPath: storedSessionId
+      ownerPath: ctx.sessionManager
         ? playbackAuthorityPath()
         : `${playbackAuthorityPath()}.${sessionId}`,
       onLost: async () => {
@@ -165,7 +165,12 @@ export function registerMusicExtension(
   });
 
   pi.events.on("music:task-report:v1", async (data) => {
-    if (data) await runtime?.progress.report(data);
+    if (data) {
+      await runtime?.progress.report({
+        ...data,
+        waitMode: data.waitMode ?? runtime.waitingMode,
+      });
+    }
   });
 
   pi.registerTool({

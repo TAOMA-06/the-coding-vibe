@@ -360,6 +360,24 @@ test("concurrent silence waits for the same native stop acknowledgement", async 
   assert.equal(stops, 1);
 });
 
+test("a paused continuous wait is discarded when cue mode arrives", async () => {
+  const player = recordingPlayer();
+  const controller = createMusicController({
+    playlists: { waiting: { tracks: ["waiting.wav"], mode: "sequence" } },
+    player,
+  });
+  await controller.applyFixedState("waiting");
+  await controller.pause();
+  assert.equal(await controller.applyFixedState("waiting", { oneShot: true, hardStop: true }), false);
+  assert.equal(await controller.resume(), false);
+
+  assert.deepEqual(player.calls, [
+    ["play", "waiting.wav"],
+    ["pause"],
+    ["stop"],
+  ]);
+});
+
 test("changing waiting from continuous to cue replaces the same-state track", async () => {
   const player = recordingPlayer();
   const controller = createMusicController({

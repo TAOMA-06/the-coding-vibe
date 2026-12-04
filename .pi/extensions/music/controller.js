@@ -92,7 +92,12 @@ export function createMusicController({
   }
 
   async function applyFixedState(state, options = {}) {
-    if (manuallyPaused && options.oneShot && !options.force) return false;
+    if (manuallyPaused && options.oneShot && !options.force) {
+      latestState = undefined;
+      activePlayback = undefined;
+      if (!await stopAudio()) return false;
+      return false;
+    }
     latestState = state;
     const version = ++transitionVersion;
     const forcedResume = options.force && manuallyPaused;

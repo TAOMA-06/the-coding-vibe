@@ -188,7 +188,8 @@ test("manual pause does not replay a missed cue", async () => {
   assert.deepEqual(player.calls, [
     ["play", "/music/exploring.wav"],
     ["pause"],
-    ["resume"],
+    ["stop"],
+    ["play", "/music/exploring.wav"],
   ]);
 });
 
@@ -215,6 +216,7 @@ test("manual pause covers wait and celebration reports", async () => {
   assert.deepEqual(player.calls, [
     ["play", "/music/exploring.wav"],
     ["pause"],
+    ["stop"],
   ]);
 });
 

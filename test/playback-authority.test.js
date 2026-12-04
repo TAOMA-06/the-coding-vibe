@@ -47,6 +47,37 @@ test("only the owner plays until an explicit acknowledged takeover", async () =>
   }
 });
 
+test("an abandoned acknowledged takeover can be replaced safely", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-music-authority-"));
+  let openGate;
+  let gate = new Promise((resolve) => { openGate = resolve; });
+  try {
+    const first = createPlaybackAuthority(authorityOptions(root, "first"));
+    const second = createPlaybackAuthority({
+      ...authorityOptions(root, "second"),
+      sleep: () => gate,
+    });
+    const third = createPlaybackAuthority(authorityOptions(root, "third"));
+    await first.acquire();
+
+    const abandoned = second.take();
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await first.poll();
+    await second.release();
+
+    const replacement = third.take();
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await first.poll();
+    assert.equal(await replacement, true);
+    openGate();
+    await assert.rejects(abandoned, /superseded|did not release/);
+    assert.equal(third.isOwner(), true);
+  } finally {
+    openGate();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a stale dead owner is replaced by the next session", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-music-authority-"));
   try {

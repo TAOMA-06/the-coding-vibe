@@ -168,6 +168,31 @@ test("an answer restores progress reported while the prompt was open", async () 
   assert.deepEqual(playback, ["exploring", "waiting", "advancing"]);
 });
 
+test("progress reported during a prompt overrides the pre-wait celebration", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({ applyState: (state) => playback.push(state) });
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "verified" });
+  await progress.report({ action: "wait", taskId: "login", evidence: "question" });
+  await progress.report({ action: "progress", taskId: "login", state: "blocked", evidence: "new blocker" });
+  await progress.report({ action: "continue", taskId: "login", evidence: "answered" });
+
+  assert.deepEqual(playback, ["exploring", "celebrating", "waiting", "blocked"]);
+});
+
+test("ordinary idle silence does not forget the verified celebration result", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({
+    applyState: (state) => playback.push(state),
+  });
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "verified" });
+  await progress.idleSilence();
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "same verification" });
+
+  assert.deepEqual(playback, ["exploring", "celebrating"]);
+});
+
 test("a waiting prompt restores an existing celebration without replaying it", async () => {
   const playback = [];
   const progress = createTaskProgressCoordinator({

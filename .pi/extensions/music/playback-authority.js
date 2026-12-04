@@ -49,6 +49,7 @@ export function createPlaybackAuthority({
   let lost = false;
   let polling;
   let pendingTake;
+  let acknowledgedRequestId;
 
   function readOwner() {
     try {
@@ -95,7 +96,8 @@ export function createPlaybackAuthority({
     if (polling) return polling;
     polling = (async () => {
       const record = readOwner();
-      if (!record || !own(record) || !record.pending || lost) return;
+      if (!record || !own(record) || !record.pending) return;
+      if (record.pending.requestId === acknowledgedRequestId) return;
       if (!processAlive(record.pending.pid)) {
         await withLock(() => {
           const current = readOwner();
@@ -119,7 +121,10 @@ export function createPlaybackAuthority({
           acknowledged = true;
         }
       });
-      if (acknowledged) lost = true;
+      if (acknowledged) {
+        acknowledgedRequestId = record.pending.requestId;
+        lost = true;
+      }
     })();
     try {
       return await polling;
@@ -154,9 +159,17 @@ export function createPlaybackAuthority({
       }
       if (own(previous) && !previous.pending) {
         lost = false;
+        acknowledgedRequestId = undefined;
         return;
       }
-      if (previous.pending) throw new Error("Playback takeover is already pending");
+      if (previous.pending) {
+        if (processAlive(previous.pending.pid)) {
+          throw new Error("Playback takeover is already pending");
+        }
+        const { pending: _pending, ...owner } = previous;
+        atomicWrite(ownerPath, owner);
+        previous = owner;
+      }
       if (previous.pid && !processAlive(previous.pid)) {
         atomicWrite(ownerPath, { sessionId, pid });
         return;
@@ -199,6 +212,7 @@ export function createPlaybackAuthority({
             atomicWrite(ownerPath, { sessionId, pid });
           });
           lost = false;
+          acknowledgedRequestId = undefined;
           return true;
         }
       }
