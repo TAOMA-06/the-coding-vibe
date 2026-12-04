@@ -27,13 +27,38 @@ test("the macOS audio bridge starts once and crossfades the next track", async (
     },
   });
 
-  await player.play("first.wav", () => {});
-  await player.play("second.wav", () => {});
-  child.stdout.emit("data", '{"event":"crossfading","fadeMs":3000}\n');
+  const first = player.play("first.wav", () => {});
+  child.stdout.emit("data", '{"event":"started","id":"1"}\n');
+  await first;
+  const second = player.play("second.wav", () => {});
+  child.stdout.emit("data", '{"id":"2","event":"crossfading","fadeMs":3000}\n');
+  await second;
 
   const messages = child.stdin.writes.map((line) => JSON.parse(line));
   assert.equal(messages[0].cmd, "play");
   assert.equal(messages[1].cmd, "crossfade");
   assert.equal(messages[1].fadeMs, 3000);
-  assert.deepEqual(activity, [{ event: "crossfading", fadeMs: 3000 }]);
+  assert.deepEqual(activity, [
+    { event: "started", id: "1" },
+    { id: "2", event: "crossfading", fadeMs: 3000 },
+  ]);
+});
+
+test("the macOS audio bridge settles native failures and helper exits", async () => {
+  const child = fakeChild();
+  const failures = [];
+  const player = createMacAudioPlayer({
+    helperPath: "/helper.swift",
+    spawn: () => child,
+  });
+
+  const started = player.play("bad.wav", () => {}, (error) => failures.push(error.message));
+  child.stdout.emit("data", '{"id":"1","event":"ended","successfully":false}\n');
+  assert.equal(await started, false);
+
+  const stranded = player.play("next.wav", () => {}, (error) => failures.push(error.message));
+  child.emit("close", 1);
+  assert.equal(await stranded, false);
+  assert.match(failures[0], /unsuccessfully/);
+  assert.match(failures[1], /helper exited/i);
 });

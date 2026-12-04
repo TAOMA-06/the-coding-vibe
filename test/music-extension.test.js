@@ -55,6 +55,10 @@ test("the agent report tool starts and buffers task progress", async () => {
   await pi.handlers.get("session_start")({}, ctx);
   assert.deepEqual(player.calls, []);
   const tool = pi.tools.get("music_report_task");
+  await assert.rejects(tool.execute("queued", {
+    action: "start", taskId: "queued", state: "exploring", evidence: "not delivered",
+  }), /active Pi agent delivery/);
+  await pi.handlers.get("agent_start")({});
   assert.ok(Array.isArray(tool.promptGuidelines));
   assert.equal(tool.outputSchema.properties.evidence.type, "string");
   await tool.execute("1", {
@@ -105,6 +109,7 @@ test("only the agent's active task reports can switch task ownership", async () 
   };
 
   await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("agent_start")({});
   const tool = pi.tools.get("music_report_task");
   await tool.execute("1", { action: "start", taskId: "login", state: "exploring", evidence: "started" });
   await assert.rejects(

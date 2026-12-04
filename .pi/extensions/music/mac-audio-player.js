@@ -13,14 +13,58 @@ export function createMacAudioPlayer({
   let sequence = 0;
   let activeId;
   const callbacks = new Map();
+  const replacements = new Map();
+
+  function settleStart(id, started) {
+    const callback = callbacks.get(id);
+    if (!callback?.resolveStart) return;
+    const { resolveStart } = callback;
+    callback.resolveStart = undefined;
+    resolveStart(started);
+  }
+
+  function failHelper(error) {
+    const failed = [...callbacks.values()];
+    callbacks.clear();
+    replacements.clear();
+    activeId = undefined;
+    helper = undefined;
+    for (const callback of failed) {
+      callback.resolveStart?.(false);
+      callback.resolveStart = undefined;
+      callback.onError(error);
+    }
+  }
+
+  function started(id, event) {
+    settleStart(id, true);
+    const outgoing = replacements.get(id);
+    if (outgoing !== undefined) {
+      callbacks.delete(outgoing);
+      replacements.delete(id);
+    }
+    if (event === "crossfading") activeId = id;
+  }
 
   function notify(id, event, message) {
     const callback = callbacks.get(id);
-    if (!callback) return;
+    if (event === "error" && replacements.has(id)) {
+      activeId = replacements.get(id);
+      replacements.delete(id);
+    } else if (id === activeId) {
+      activeId = undefined;
+    }
     callbacks.delete(id);
-    if (id === activeId) activeId = undefined;
+    if (!callback) return;
+
+    settleStartForCallback(callback, false);
     if (event === "ended") callback.onEnd();
     else callback.onError(new Error(message || "Audio playback failed"));
+  }
+
+  function settleStartForCallback(callback, startedPlaying) {
+    callback.resolveStart?.(startedPlaying);
+    callback.resolveStart = undefined;
   }
 
   function receive(chunk) {
@@ -33,36 +77,50 @@ export function createMacAudioPlayer({
       try {
         const event = JSON.parse(line);
         onActivity(event);
-        if (event.event === "ended" || event.event === "error") {
+        if (event.event === "started" || event.event === "crossfading") {
+          started(event.id, event.event);
+        } else if (event.event === "ended" && event.successfully === false) {
+          notify(event.id, "error", event.message || "Audio playback ended unsuccessfully");
+        } else if (event.event === "ended" || event.event === "error") {
           notify(event.id, event.event, event.message);
         }
       } catch {
-        // The helper writes protocol data to stdout only; ignore malformed lines.
+        // The helper protocol is line-oriented; ignore malformed output.
       }
     }
   }
 
   function ensureHelper() {
     if (helper) return helper;
-    helper = spawn("/usr/bin/swift", [helperPath], {
+    const child = spawn("/usr/bin/swift", [helperPath], {
       stdio: ["pipe", "pipe", "pipe"],
     });
-    helper.stdout.on("data", receive);
-    helper.on("error", (error) => {
-      for (const callback of callbacks.values()) callback.onError(error);
-      callbacks.clear();
-      activeId = undefined;
-      helper = undefined;
+    helper = child;
+    child.stdout.on("data", receive);
+    child.stdin.on?.("error", (error) => {
+      if (helper === child) failHelper(error);
     });
-    helper.on("close", () => {
-      helper = undefined;
-      activeId = undefined;
+    child.on("error", (error) => {
+      if (helper === child) failHelper(error);
     });
-    return helper;
+    child.on("close", () => {
+      if (helper === child) failHelper(new Error("Audio helper exited"));
+    });
+    return child;
   }
 
   function send(command) {
     ensureHelper().stdin.write(`${JSON.stringify(command)}\n`);
+  }
+
+  function tryControl(command) {
+    try {
+      send(command);
+      return true;
+    } catch (error) {
+      failHelper(error);
+      return false;
+    }
   }
 
   return {
@@ -71,42 +129,56 @@ export function createMacAudioPlayer({
     play(file, onEnd = () => {}, onError = () => {}) {
       sequence += 1;
       const id = String(sequence);
-      const crossfading = Boolean(activeId);
-      callbacks.set(id, { onEnd, onError });
-      if (crossfading) callbacks.delete(activeId);
-      send({
-        id,
-        cmd: crossfading ? "crossfade" : "play",
-        file,
-        fadeMs: 3000,
-      });
+      const outgoing = activeId;
       activeId = id;
+      if (outgoing !== undefined) replacements.set(id, outgoing);
+
+      return new Promise((resolveStart) => {
+        callbacks.set(id, { onEnd, onError, resolveStart });
+        try {
+          send({
+            id,
+            cmd: outgoing !== undefined ? "crossfade" : "play",
+            file,
+            fadeMs: 3000,
+          });
+        } catch (error) {
+          callbacks.delete(id);
+          if (outgoing !== undefined) activeId = outgoing;
+          replacements.delete(id);
+          onError(error);
+          resolveStart(false);
+        }
+      });
     },
 
     pause() {
-      send({ cmd: "pause" });
+      return tryControl({ cmd: "pause" });
     },
 
     resume() {
-      send({ cmd: "resume" });
+      return tryControl({ cmd: "resume" });
     },
 
     stop() {
-      send({ cmd: "stop" });
       callbacks.clear();
+      replacements.clear();
       activeId = undefined;
+      return tryControl({ cmd: "stop" });
     },
 
     destroy() {
       if (!helper) return;
+      const child = helper;
+      helper = undefined;
+      callbacks.clear();
+      replacements.clear();
+      activeId = undefined;
       try {
-        helper.stdin.write('{"cmd":"shutdown"}\n');
-        helper.stdin.end?.();
+        child.stdin.write('{"cmd":"shutdown"}\n');
+        child.stdin.end?.();
       } finally {
-        helper.kill?.("SIGTERM");
-        helper = undefined;
-        callbacks.clear();
-        activeId = undefined;
+        child.kill?.("SIGTERM");
       }
     },
   };

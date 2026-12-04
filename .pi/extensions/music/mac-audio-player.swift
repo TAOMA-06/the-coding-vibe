@@ -58,7 +58,11 @@ private func load(_ command: Command) -> Playback? {
                 DispatchQueue.main.async {
                     guard let playback = playbacks[id], playback.player === player else { return }
                     playbacks.removeValue(forKey: id)
-                    emit(["id": id, "event": "ended", "successfully": successfully])
+                    if successfully {
+                        emit(["id": id, "event": "ended", "successfully": true])
+                    } else {
+                        emit(["id": id, "event": "error", "message": "Audio playback ended unsuccessfully"])
+                    }
                 }
             },
             failed: { id, message in
@@ -86,15 +90,22 @@ private func handleCommand(_ command: Command) {
     case "play":
         guard let id = command.id, let playback = load(command) else { return }
         stopAll()
-        playbacks[id] = playback
         playback.player.volume = 1
-        playback.player.play()
+        guard playback.player.play() else {
+            emit(["id": id, "event": "error", "message": "Audio player could not start"])
+            return
+        }
+        playbacks[id] = playback
+        emit(["id": id, "event": "started"])
     case "crossfade":
         guard let id = command.id, let playback = load(command) else { return }
         let fadingOut = playbacks.map { key, value in (key, value) }
         playbacks[id] = playback
         playback.player.volume = 0
-        playback.player.play()
+        guard playback.player.play() else {
+            emit(["id": id, "event": "error", "message": "Audio player could not start"])
+            return
+        }
         let seconds = Double(command.fadeMs ?? 3000) / 1000.0
         fadingOut.forEach { oldId, oldPlayback in
             oldPlayback.player.setVolume(0, fadeDuration: seconds)

@@ -64,7 +64,7 @@ export function createMusicController({
         })();
       },
     );
-    return true;
+    return Boolean(activePlayback);
   }
 
   async function playNext(state) {
@@ -79,7 +79,7 @@ export function createMusicController({
   async function applyFixedState(state) {
     latestState = state;
     const version = ++transitionVersion;
-    if (manuallyPaused) return false;
+    if (manuallyPaused) return true;
     if (activePlayback?.state === state) return true;
     if (!playlistByState.get(state)?.hasTracks()) {
       await stopActiveTrack();

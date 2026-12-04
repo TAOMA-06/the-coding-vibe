@@ -54,6 +54,7 @@ export function registerMusicExtension(
   } = {},
 ) {
   let runtime;
+  let agentActive = false;
 
   function createRuntime(ctx) {
     const playlists = readPlaylists(ctx.cwd);
@@ -81,13 +82,23 @@ export function registerMusicExtension(
     return runtime;
   }
 
+  pi.on("agent_start", () => {
+    agentActive = true;
+  });
+
+  pi.on("agent_end", () => {
+    agentActive = false;
+  });
+
   pi.on("session_start", async (_event, ctx) => {
+    agentActive = false;
     runtime?.progress.shutdown();
     await runtime?.controller.shutdown();
     runtime = createRuntime(ctx);
   });
 
   pi.on("session_shutdown", async () => {
+    agentActive = false;
     runtime?.progress.shutdown();
     await runtime?.controller.shutdown();
     runtime = undefined;
@@ -131,6 +142,7 @@ export function registerMusicExtension(
       additionalProperties: false,
     },
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      if (!agentActive) throw new Error("Task reports require an active Pi agent delivery");
       const current = await getRuntime(ctx);
       const report = await current.progress.report(params);
       return {
