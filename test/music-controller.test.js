@@ -2,17 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createMusicController } from "../.pi/extensions/music/controller.js";
-
-function recordingPlayer() {
-  const calls = [];
-  return {
-    calls,
-    play(file) { calls.push(["play", file]); },
-    pause() { calls.push(["pause"]); },
-    resume() { calls.push(["resume"]); },
-    stop() { calls.push(["stop"]); },
-  };
-}
+import { recordingPlayer } from "./helpers/player.js";
 
 test("an exploring signal plays the configured local track", async () => {
   const player = recordingPlayer();

@@ -56,40 +56,36 @@ export function registerMusicExtension(
     if (data?.state) await runtime?.controller.applyFixedState(data.state);
   });
 
+  const actions = {
+    pause: async (current, ctx) => {
+      await current.controller.pause();
+      ctx.ui.notify("Music paused", "info");
+    },
+    resume: async (current, ctx) => {
+      if (!current.track) {
+        ctx.ui.notify("No exploring track configured", "warning");
+        return;
+      }
+      await current.controller.resume();
+      ctx.ui.notify("Music resumed", "info");
+    },
+  };
+
   pi.registerCommand("music", {
     description: "Control current-task music",
     getArgumentCompletions(prefix) {
-      return ["pause", "resume", "status"]
+      return Object.keys(actions)
         .filter((value) => value.startsWith(prefix))
         .map((value) => ({ value, label: value }));
     },
     handler: async (args, ctx) => {
-      const action = args.trim().toLowerCase();
-      const current = await getRuntime(ctx);
-
-      if (action === "pause") {
-        await current.controller.pause();
-        ctx.ui.notify("Music paused", "info");
+      const action = actions[args.trim().toLowerCase()];
+      if (!action) {
+        ctx.ui.notify("Use /music pause or /music resume", "warning");
         return;
       }
 
-      if (action === "resume") {
-        if (!current.track) {
-          ctx.ui.notify("No exploring track configured", "warning");
-          return;
-        }
-        await current.controller.resume();
-        ctx.ui.notify("Music resumed", "info");
-        return;
-      }
-
-      const status = current.controller.status();
-      const summary = status.manuallyPaused
-        ? "paused"
-        : status.playing
-          ? "playing"
-          : "silent";
-      ctx.ui.notify(`Music is ${summary}`, "info");
+      await action(await getRuntime(ctx), ctx);
     },
   });
 }

@@ -2,17 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { registerMusicExtension } from "../.pi/extensions/music/index.js";
-
-function fakePlayer() {
-  const calls = [];
-  return {
-    calls,
-    play(file, onEnd) { calls.push(["play", file]); },
-    pause() { calls.push(["pause"]); },
-    resume() { calls.push(["resume"]); },
-    stop() { calls.push(["stop"]); },
-  };
-}
+import { recordingPlayer } from "./helpers/player.js";
 
 function fakePi() {
   const handlers = new Map();
@@ -43,7 +33,7 @@ function context() {
 
 test("the Pi extension plays on its fixed exploring signal and honors pause and resume", async () => {
   const pi = fakePi();
-  const player = fakePlayer();
+  const player = recordingPlayer();
   registerMusicExtension(pi, {
     createPlayer: () => player,
     loadTrack: () => "/music/exploring.wav",

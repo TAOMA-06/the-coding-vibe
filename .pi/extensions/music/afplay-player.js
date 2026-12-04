@@ -1,33 +1,33 @@
 import { spawn as nodeSpawn } from "node:child_process";
 
 export function createAfplayPlayer({ spawn = nodeSpawn } = {}) {
-  let process;
+  let afplayChild;
 
   return {
     play(file, onEnd = () => {}) {
-      process?.kill("SIGTERM");
-      process = spawn("/usr/bin/afplay", [file], {
+      afplayChild?.kill("SIGTERM");
+      afplayChild = spawn("/usr/bin/afplay", [file], {
         stdio: ["ignore", "ignore", "ignore"],
       });
 
-      const current = process;
+      const current = afplayChild;
       current.once("close", () => {
-        if (process === current) process = undefined;
+        if (afplayChild === current) afplayChild = undefined;
         onEnd();
       });
     },
 
     pause() {
-      process?.kill("SIGSTOP");
+      afplayChild?.kill("SIGSTOP");
     },
 
     resume() {
-      process?.kill("SIGCONT");
+      afplayChild?.kill("SIGCONT");
     },
 
     stop() {
-      const current = process;
-      process = undefined;
+      const current = afplayChild;
+      afplayChild = undefined;
       current?.kill("SIGTERM");
     },
   };

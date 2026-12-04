@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "check": "node --check .pi/extensions/music/afplay-player.js && node --check .pi/extensions/music/controller.js && node --check .pi/extensions/music/index.js"
   }
 }

@@ -1,47 +1,45 @@
 export function createMusicController({ track, player }) {
-  let active = false;
+  let hasActiveTrack = false;
   let manuallyPaused = false;
   let latestState;
 
+  async function applyFixedState(state) {
+    latestState = state;
+
+    if (state !== "exploring" || !track || manuallyPaused || hasActiveTrack) {
+      return;
+    }
+
+    await player.play(track, () => {
+      hasActiveTrack = false;
+    });
+    hasActiveTrack = true;
+  }
+
   return {
-    async applyFixedState(state) {
-      latestState = state;
-
-      if (state !== "exploring" || !track || manuallyPaused || active) {
-        return;
-      }
-
-      await player.play(track, () => {
-        active = false;
-      });
-      active = true;
-    },
+    applyFixedState,
 
     async pause() {
       manuallyPaused = true;
 
-      if (!active) return;
+      if (!hasActiveTrack) return;
       await player.pause();
     },
 
     async resume() {
       manuallyPaused = false;
 
-      if (!active) {
-        await this.applyFixedState(latestState);
+      if (!hasActiveTrack) {
+        await applyFixedState(latestState);
         return;
       }
 
       await player.resume();
     },
 
-    status() {
-      return { manuallyPaused, playing: active && !manuallyPaused };
-    },
-
     async shutdown() {
-      if (active) await player.stop();
-      active = false;
+      if (hasActiveTrack) await player.stop();
+      hasActiveTrack = false;
     },
   };
 }
