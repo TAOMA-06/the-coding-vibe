@@ -306,14 +306,41 @@ test("a stale transition cannot start after a newer silent state", async () => {
 
   await controller.applyFixedState("exploring");
   const advancing = controller.applyFixedState("advancing");
-  await controller.applyFixedState("silent");
-  finishStopping();
-  await advancing;
+  const silent = controller.applyFixedState("silent");
+  await Promise.resolve();
+  finishStopping(true);
+  await Promise.all([advancing, silent]);
 
   assert.deepEqual(calls, [
     ["play", "exploring.wav"],
     ["stop"],
   ]);
+});
+
+test("concurrent silence waits for the same native stop acknowledgement", async () => {
+  let resolveStop;
+  let stops = 0;
+  const player = {
+    play() {}, pause() {}, resume() {},
+    stop() {
+      stops += 1;
+      return new Promise((resolve) => { resolveStop = resolve; });
+    },
+  };
+  const controller = createMusicController({
+    playlists: { exploring: { tracks: ["one.wav"], mode: "sequence" } },
+    player,
+  });
+  await controller.applyFixedState("exploring");
+
+  const first = controller.silence();
+  const second = controller.silence();
+  await Promise.resolve();
+  resolveStop(true);
+
+  assert.equal(await first, true);
+  assert.equal(await second, true);
+  assert.equal(stops, 1);
 });
 
 test("a one-shot cue stops rotating after its track ends", async () => {
@@ -328,8 +355,9 @@ test("a one-shot cue stops rotating after its track ends", async () => {
     player,
   });
 
-  await controller.applyFixedState("waiting", { oneShot: true, immediate: true });
+  await controller.applyFixedState("waiting", { oneShot: true });
   ended();
+  assert.equal(await controller.resume(), false);
 
   assert.deepEqual(calls, [["play", "cue.wav"]]);
 });

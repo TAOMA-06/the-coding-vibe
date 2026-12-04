@@ -144,6 +144,30 @@ test("completion is immediate, deduplicated, reversible, and delivered without a
   ]);
 });
 
+test("a new task cannot inherit another task's waiting restoration", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({ applyState: (state) => playback.push(state) });
+  await progress.report({ action: "start", taskId: "one", state: "exploring", evidence: "started" });
+  await progress.report({ action: "celebrate", taskId: "one", evidence: "verified" });
+  await progress.report({ action: "wait", taskId: "one", evidence: "question" });
+  await progress.report({ action: "start", taskId: "two", state: "exploring", evidence: "new task" });
+  await progress.report({ action: "wait", taskId: "two", evidence: "new question" });
+  await progress.report({ action: "continue", taskId: "two", evidence: "answered" });
+
+  assert.equal(playback.at(-1), "exploring");
+});
+
+test("an answer restores progress reported while the prompt was open", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({ applyState: (state) => playback.push(state) });
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "wait", taskId: "login", evidence: "question" });
+  await progress.report({ action: "progress", taskId: "login", state: "advancing", evidence: "new proof" });
+  await progress.report({ action: "continue", taskId: "login", evidence: "answered" });
+
+  assert.deepEqual(playback, ["exploring", "waiting", "advancing"]);
+});
+
 test("a waiting prompt restores an existing celebration without replaying it", async () => {
   const playback = [];
   const progress = createTaskProgressCoordinator({

@@ -351,6 +351,7 @@ test("a delivered celebration cannot be resumed or replayed", async () => {
   await pi.commands.get("music").handler("pause", ctx);
   await tool.execute("3", { action: "deliver", taskId: "login", evidence: "done" });
   await pi.commands.get("music").handler("resume", ctx);
+  await pi.commands.get("music").handler("next", ctx);
   deliveredEnd();
 
   assert.deepEqual(player.calls, [

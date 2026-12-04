@@ -88,8 +88,10 @@ export function registerMusicExtension(
         ? undefined
         : playbackAuthorityPath(`${ctx.cwd}:${sessionId}`),
       onLost: async () => {
+        const silent = await controller.silence();
+        if (!silent) return false;
         progress?.loseOwnership();
-        await controller.silence();
+        return true;
       },
     });
     progress = createTaskProgressCoordinator({
@@ -220,7 +222,9 @@ export function registerMusicExtension(
       }
     },
     next: async (current, ctx) => {
-      if (await current.controller.next()) ctx.ui.notify("Skipped to next track", "info");
+      if (current.progress.canResume() && await current.controller.next()) {
+        ctx.ui.notify("Skipped to next track", "info");
+      }
     },
     take: async (current, ctx) => {
       await current.authority.take();

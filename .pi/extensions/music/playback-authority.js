@@ -47,6 +47,7 @@ export function createPlaybackAuthority({
   let timer;
   let lost = false;
   let polling;
+  let pendingTake;
 
   function readOwner() {
     try {
@@ -98,8 +99,8 @@ export function createPlaybackAuthority({
       const record = readOwner();
       if (!record || own(record) || lost) return;
       if (!record.requestId || record.previousSessionId !== sessionId) return;
+      if (await onLost() === false) return;
       lost = true;
-      await onLost();
       atomicWrite(`${ownerPath}.${record.requestId}.ack`, { sessionId, pid });
     })();
     try {
@@ -114,15 +115,17 @@ export function createPlaybackAuthority({
     timer?.unref?.();
   }
 
-  async function take() {
+  async function takeOnce() {
     const requestId = randomUUID();
     let previous;
     await withLock(() => {
       previous = readOwner();
       if (own(previous)) {
+        if (previous.requestId) throw new Error("Playback takeover is already pending");
         lost = false;
         return;
       }
+      if (previous?.requestId) throw new Error("Playback takeover is already pending");
       atomicWrite(ownerPath, {
         sessionId,
         pid,
@@ -150,7 +153,13 @@ export function createPlaybackAuthority({
           unlinkSync(acknowledgement);
         } else {
           unlinkSync(acknowledgement);
-          await withLock(() => atomicWrite(ownerPath, { sessionId, pid }));
+          await withLock(() => {
+            const current = readOwner();
+            if (!own(current) || current.requestId !== requestId) {
+              throw new Error("Playback takeover was superseded");
+            }
+            atomicWrite(ownerPath, { sessionId, pid });
+          });
           lost = false;
           return true;
         }
@@ -158,6 +167,16 @@ export function createPlaybackAuthority({
       await sleep(20);
     }
     throw new Error("Previous Pi session did not release music playback");
+  }
+
+  async function take() {
+    if (pendingTake) return pendingTake;
+    pendingTake = takeOnce();
+    try {
+      return await pendingTake;
+    } finally {
+      pendingTake = undefined;
+    }
   }
 
   async function release() {

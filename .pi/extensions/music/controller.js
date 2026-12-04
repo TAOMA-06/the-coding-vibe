@@ -26,13 +26,19 @@ export function createMusicController({
   let manuallyPaused = false;
   let latestState;
   let transitionVersion = 0;
+  let stopPromise;
 
   async function stopActiveTrack({ keepAudioForCrossfade = false } = {}) {
+    if (stopPromise) await stopPromise;
     if (!activePlayback) return false;
     if (keepAudioForCrossfade) return true;
+
     activePlayback = undefined;
-    await player.stop();
-    return true;
+    stopPromise = Promise.resolve(player.stop());
+    const currentStop = stopPromise;
+    const stopped = await currentStop;
+    if (stopPromise === currentStop) stopPromise = undefined;
+    return stopped !== false;
   }
 
   function finishPlayback(playback) {
@@ -49,6 +55,7 @@ export function createMusicController({
       trackToPlay,
       () => {
         if (!finishPlayback(playback)) return;
+        if (options.oneShot && latestState === state) latestState = undefined;
         if (!options.oneShot && !options.finishAfterCurrent && !manuallyPaused && latestState === state) {
           void playNext(state);
         }
@@ -106,8 +113,12 @@ export function createMusicController({
       transitionVersion += 1;
       latestState = undefined;
       pendingPlayback = undefined;
-      await stopActiveTrack();
-      return true;
+      if (stopPromise) {
+        const stopped = await stopPromise;
+        if (stopped === false) return false;
+      }
+      if (!activePlayback && !stopPromise) return true;
+      return stopActiveTrack();
     },
 
     async finishAfterCurrent() {

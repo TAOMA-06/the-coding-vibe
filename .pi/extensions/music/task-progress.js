@@ -25,6 +25,8 @@ export function createTaskProgressCoordinator({
   let playbackState;
   let desiredTaskState;
   let transientState;
+  let transientOptions;
+  let waitingTaskId;
   let waitingReturnState;
   let resumeAllowed = true;
   let pendingTimer;
@@ -47,6 +49,8 @@ export function createTaskProgressCoordinator({
   async function stopPlayback() {
     clearPending();
     transientState = undefined;
+    transientOptions = undefined;
+    waitingTaskId = undefined;
     waitingReturnState = undefined;
     playbackState = null;
     await stop();
@@ -106,6 +110,8 @@ export function createTaskProgressCoordinator({
         clearPending();
         currentTaskId = taskId;
         transientState = undefined;
+        transientOptions = undefined;
+        waitingTaskId = undefined;
         waitingReturnState = undefined;
         taskStates.set(taskId, remembered);
         await commit(remembered);
@@ -118,6 +124,9 @@ export function createTaskProgressCoordinator({
         if (taskStates.has(taskId)) throw new Error(`Task already exists: ${taskId}`);
         currentTaskId = taskId;
         transientState = undefined;
+        transientOptions = undefined;
+        waitingTaskId = undefined;
+        waitingReturnState = undefined;
         taskStates.set(taskId, state);
         await requestPlayback(state);
         return { taskId, state, action, evidence };
@@ -128,7 +137,12 @@ export function createTaskProgressCoordinator({
       if (action === "progress") {
         if (!VALID_STATES.has(state)) throw new Error(`Unknown task state: ${state}`);
         taskStates.set(taskId, state);
+        if (transientState === "waiting") {
+          if (waitingReturnState !== "celebrating") waitingReturnState = state;
+          return { taskId, state, action, evidence };
+        }
         transientState = undefined;
+        transientOptions = undefined;
         await requestPlayback(state);
         return { taskId, state, action, evidence };
       }
@@ -138,14 +152,18 @@ export function createTaskProgressCoordinator({
           throw new Error(`Unknown wait mode: ${waitMode}`);
         }
         clearPending();
-        waitingReturnState ??= transientState === "celebrating"
-          ? "celebrating"
-          : taskStates.get(taskId);
+        if (transientState !== "waiting" || waitingTaskId !== taskId) {
+          waitingReturnState = transientState === "celebrating"
+            ? "celebrating"
+            : taskStates.get(taskId);
+          waitingTaskId = taskId;
+        }
         transientState = "waiting";
-        await commit("waiting", {
+        transientOptions = {
           oneShot: waitMode === "cue",
           hardStop: waitMode === "cue",
-        });
+        };
+        await commit("waiting", transientOptions);
         return { taskId, state: "waiting", action, evidence, waitMode };
       }
 
@@ -153,9 +171,13 @@ export function createTaskProgressCoordinator({
         const remembered = taskStates.get(taskId);
         if (!remembered) throw new Error(`Cannot continue unknown task: ${taskId}`);
         clearPending();
-        const restoreState = waitingReturnState ?? remembered;
+        const restoreState = waitingTaskId === taskId
+          ? waitingReturnState ?? remembered
+          : remembered;
+        waitingTaskId = undefined;
         waitingReturnState = undefined;
         transientState = restoreState === "celebrating" ? "celebrating" : undefined;
+        transientOptions = undefined;
         await commit(restoreState);
         return { taskId, state: restoreState, action, evidence };
       }
@@ -166,6 +188,8 @@ export function createTaskProgressCoordinator({
         }
         clearPending();
         transientState = "celebrating";
+        transientOptions = undefined;
+        waitingTaskId = undefined;
         waitingReturnState = undefined;
         await commit("celebrating");
         return { taskId, state: "celebrating", action, evidence };
@@ -179,6 +203,8 @@ export function createTaskProgressCoordinator({
         taskStates.set(taskId, nextState);
         clearPending();
         transientState = undefined;
+        transientOptions = undefined;
+        waitingTaskId = undefined;
         waitingReturnState = undefined;
         await commit(nextState, { hardStop: true });
         return { taskId, state: nextState, action, evidence };
@@ -245,7 +271,7 @@ export function createTaskProgressCoordinator({
         : taskStates.get(currentTaskId);
       if (!state || !currentTaskId) return false;
       clearPending();
-      await commit(state, { force: true });
+      await commit(state, { ...transientOptions, force: true });
       return playbackState === state;
     },
 

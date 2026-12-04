@@ -33,6 +33,8 @@ test("only the owner plays until an explicit acknowledged takeover", async () =>
     const transfer = second.take();
     await new Promise((resolve) => setTimeout(resolve, 2));
     assert.equal(await second.acquire(), false, "no sound until the old session acknowledges");
+    const third = createPlaybackAuthority(authorityOptions(root, "third"));
+    await assert.rejects(third.take(), /already pending/);
     await first.poll();
     assert.equal(await transfer, true);
     assert.equal(firstLost, 1);
