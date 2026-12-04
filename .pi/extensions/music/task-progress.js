@@ -146,7 +146,6 @@ export function createTaskProgressCoordinator({
       if (action === "progress") {
         if (!VALID_STATES.has(state)) throw new Error(`Unknown task state: ${state}`);
         taskStates.set(taskId, state);
-        celebrationVerified = false;
         if (transientState === "waiting") {
           waitingReturnState = state;
           return { taskId, state, action, evidence };
@@ -248,18 +247,31 @@ export function createTaskProgressCoordinator({
     },
 
     async waitForInput(waitMode = "continuous") {
-      if (!currentTaskId) return false;
-      await this.report({
-        action: "wait",
-        taskId: currentTaskId,
-        evidence: "Pi is waiting on a blocking UI prompt",
-        waitMode,
-      });
+      if (currentTaskId) {
+        await this.report({
+          action: "wait",
+          taskId: currentTaskId,
+          evidence: "Pi is waiting on a blocking UI prompt",
+          waitMode,
+        });
+        return true;
+      }
+      clearPending();
+      transientState = "waiting";
+      transientOptions = {
+        oneShot: waitMode === "cue",
+        hardStop: waitMode === "cue",
+      };
+      await commit("waiting", transientOptions);
       return true;
     },
 
     async resumeInput() {
-      if (!currentTaskId || transientState !== "waiting") return false;
+      if (transientState !== "waiting") return false;
+      if (!currentTaskId) {
+        await stopPlayback();
+        return true;
+      }
       await this.report({
         action: "continue",
         taskId: currentTaskId,

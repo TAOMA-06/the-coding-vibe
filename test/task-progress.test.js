@@ -188,9 +188,10 @@ test("ordinary idle silence does not forget the verified celebration result", as
   await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
   await progress.report({ action: "celebrate", taskId: "login", evidence: "verified" });
   await progress.idleSilence();
+  await progress.report({ action: "progress", taskId: "login", state: "advancing", evidence: "cleanup only" });
   await progress.report({ action: "celebrate", taskId: "login", evidence: "same verification" });
 
-  assert.deepEqual(playback, ["exploring", "celebrating"]);
+  assert.deepEqual(playback, ["exploring", "celebrating", "advancing"]);
 });
 
 test("a waiting prompt restores an existing celebration without replaying it", async () => {

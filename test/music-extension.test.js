@@ -134,6 +134,24 @@ test("only the agent's active task reports can switch task ownership", async () 
   ]);
 });
 
+test("a real Pi prompt can wait before any task starts", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({ waiting: { tracks: ["/music/waiting.wav"], mode: "sequence" } }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("ui_prompt_start")({});
+  await pi.handlers.get("ui_prompt_end")({});
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/waiting.wav"],
+    ["stop"],
+  ]);
+});
+
 test("a real Pi prompt switches immediately and restores without a new task", async () => {
   const pi = fakePi();
   const player = recordingPlayer();

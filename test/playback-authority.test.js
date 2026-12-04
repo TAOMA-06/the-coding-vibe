@@ -47,6 +47,24 @@ test("only the owner plays until an explicit acknowledged takeover", async () =>
   }
 });
 
+test("owner shutdown completes an acknowledged takeover", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-music-authority-"));
+  try {
+    const first = createPlaybackAuthority(authorityOptions(root, "first"));
+    const second = createPlaybackAuthority(authorityOptions(root, "second"));
+    await first.acquire();
+    const transfer = second.take();
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    await first.poll();
+    await first.release();
+
+    assert.equal(await transfer, true);
+    assert.equal(second.isOwner(), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("an abandoned acknowledged takeover can be replaced safely", async () => {
   const root = mkdtempSync(join(tmpdir(), "pi-music-authority-"));
   let openGate;

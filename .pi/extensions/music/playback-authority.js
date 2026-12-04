@@ -184,13 +184,42 @@ export function createPlaybackAuthority({
       });
     });
 
-    if (!previous || own(previous) || !processAlive(previous.pid)) {
+    if (!previous || own(previous)) {
       lost = false;
       return true;
+    }
+    if (!processAlive(previous.pid)) {
+      await withLock(() => {
+        const current = readOwner();
+        if (current?.pending?.requestId === requestId) {
+          atomicWrite(ownerPath, { sessionId, pid });
+        }
+      });
+      lost = false;
+      return own(readOwner());
     }
 
     const acknowledgement = `${ownerPath}.${requestId}.ack`;
     for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (own(readOwner())) {
+        lost = false;
+        return true;
+      }
+      if (!processAlive(previous.pid)) {
+        await withLock(() => {
+          const current = readOwner();
+          if (
+            current?.sessionId === previous.sessionId &&
+            current.pending?.requestId === requestId
+          ) {
+            atomicWrite(ownerPath, { sessionId, pid });
+          }
+        });
+        if (own(readOwner())) {
+          lost = false;
+          return true;
+        }
+      }
       if (existsSync(acknowledgement)) {
         let acknowledgementRecord;
         try {
@@ -258,6 +287,14 @@ export function createPlaybackAuthority({
       if (record?.pending?.sessionId === sessionId) {
         const { pending: _pending, ...owner } = record;
         atomicWrite(ownerPath, owner);
+      } else if (own(record) && record.pending) {
+        const acknowledgement = `${ownerPath}.${record.pending.requestId}.ack`;
+        if (existsSync(acknowledgement)) {
+          atomicWrite(ownerPath, {
+            sessionId: record.pending.sessionId,
+            pid: record.pending.pid,
+          });
+        }
       } else if (own(record)) {
         rmSync(ownerPath, { force: true });
       }

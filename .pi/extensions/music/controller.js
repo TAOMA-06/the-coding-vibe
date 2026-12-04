@@ -74,7 +74,13 @@ export function createMusicController({
           onUnavailable(trackToPlay, error);
         }
         void (async () => {
-          if (!options.oneShot && !options.finishAfterCurrent && !manuallyPaused && latestState === state && await playNext(state, options)) return;
+          if (
+            !options.finishAfterCurrent &&
+            !manuallyPaused &&
+            latestState === state &&
+            await playNext(state, options)
+          ) return;
+          if (options.oneShot && latestState === state) latestState = undefined;
           if (player.supportsCrossfade) await stopAudio();
         })();
       },

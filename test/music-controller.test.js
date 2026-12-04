@@ -394,6 +394,31 @@ test("changing waiting from continuous to cue replaces the same-state track", as
   ]);
 });
 
+test("a one-shot cue skips a bad file and rotates no farther than the first playable item", async () => {
+  const calls = [];
+  let end;
+  const player = {
+    play(file, onEnd, onError) {
+      calls.push(["play", file]);
+      end = onEnd;
+      if (file === "broken.wav") onError(new Error("bad"));
+    },
+    pause() {}, resume() {}, stop() { calls.push(["stop"]); },
+  };
+  const controller = createMusicController({
+    playlists: { waiting: { tracks: ["broken.wav", "cue.wav", "again.wav"], mode: "sequence" } },
+    player,
+  });
+  await controller.applyFixedState("waiting", { oneShot: true });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  end();
+
+  assert.deepEqual(calls, [
+    ["play", "broken.wav"],
+    ["play", "cue.wav"],
+  ]);
+});
+
 test("a one-shot cue stops rotating after its track ends", async () => {
   const calls = [];
   let ended;
