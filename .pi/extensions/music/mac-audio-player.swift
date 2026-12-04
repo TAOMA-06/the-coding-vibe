@@ -119,10 +119,13 @@ private func handleCommand(_ command: Command) {
         emit(["id": id, "event": "crossfading", "fadeMs": command.fadeMs ?? 3000])
     case "pause":
         playbacks.values.forEach { $0.player.pause() }
+        emit(["event": "paused"])
     case "resume":
         playbacks.values.forEach { $0.player.play() }
+        emit(["event": "resumed"])
     case "stop":
         stopAll()
+        emit(["event": "stopped"])
     case "shutdown":
         stopAll()
         exit(0)

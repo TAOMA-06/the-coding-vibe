@@ -1,9 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { createMacAudioPlayer } from "./mac-audio-player.js";
 import { createMusicController } from "./controller.js";
-import { createTaskProgressCoordinator, TASK_STATES } from "./task-progress.js";
+import {
+  createPlaybackAuthority,
+  playbackAuthorityPath,
+} from "./playback-authority.js";
+import {
+  createTaskProgressCoordinator,
+  MUSIC_REPORT_ACTIONS,
+  TASK_STATES,
+} from "./task-progress.js";
 
 const FIXED_STATE_EVENT = "music:fixed-state:v1";
 
@@ -48,6 +57,7 @@ export function registerMusicExtension(
   pi,
   {
     createPlayer = createMacAudioPlayer,
+    createAuthority = createPlaybackAuthority,
     loadPlaylists: readPlaylists = loadPlaylists,
     afterMs = setTimeout,
     cancel = clearTimeout,
@@ -58,6 +68,8 @@ export function registerMusicExtension(
 
   function createRuntime(ctx) {
     const playlists = readPlaylists(ctx.cwd);
+    const storedSessionId = ctx.sessionManager?.getSessionId?.();
+    const sessionId = storedSessionId ?? randomUUID();
     const controller = createMusicController({
       playlists,
       player: createPlayer({
@@ -67,14 +79,30 @@ export function registerMusicExtension(
         ctx.ui.notify(`Skipped unplayable track: ${file}`, "warning");
       },
     });
-    return {
-      controller,
-      progress: createTaskProgressCoordinator({
-        applyState: (state) => controller.applyFixedState(state),
-        afterMs,
-        cancel,
-      }),
-    };
+    let progress;
+    const authority = createAuthority({
+      cwd: ctx.cwd,
+      sessionId,
+      ownerPath: storedSessionId
+        ? undefined
+        : playbackAuthorityPath(`${ctx.cwd}:${sessionId}`),
+      onLost: async () => {
+        progress?.loseOwnership();
+        await controller.silence();
+      },
+    });
+    progress = createTaskProgressCoordinator({
+      applyState: async (state, options) => {
+        if (!await authority.acquire()) return false;
+        return controller.applyFixedState(state, options);
+      },
+      stop: () => controller.silence(),
+      finishAfterCurrent: () => controller.finishAfterCurrent(),
+      afterMs,
+      cancel,
+    });
+    authority.start();
+    return { authority, controller, progress };
   }
 
   async function getRuntime(ctx) {
@@ -90,10 +118,23 @@ export function registerMusicExtension(
     agentActive = false;
   });
 
+  pi.on("agent_settled", async () => {
+    await runtime?.progress.idleSilence();
+  });
+
+  pi.on("ui_prompt_start", async () => {
+    await runtime?.progress.waitForInput("continuous");
+  });
+
+  pi.on("ui_prompt_end", async () => {
+    await runtime?.progress.resumeInput();
+  });
+
   pi.on("session_start", async (_event, ctx) => {
     agentActive = false;
     runtime?.progress.shutdown();
     await runtime?.controller.shutdown();
+    await runtime?.authority.release();
     runtime = createRuntime(ctx);
   });
 
@@ -101,11 +142,14 @@ export function registerMusicExtension(
     agentActive = false;
     runtime?.progress.shutdown();
     await runtime?.controller.shutdown();
+    await runtime?.authority.release();
     runtime = undefined;
   });
 
   pi.events.on(FIXED_STATE_EVENT, async (data) => {
-    if (data?.state) await runtime?.controller.applyFixedState(data.state);
+    if (data?.state && runtime && await runtime.authority.acquire()) {
+      await runtime.controller.applyFixedState(data.state);
+    }
   });
 
   pi.events.on("music:task-report:v1", async (data) => {
@@ -118,25 +162,30 @@ export function registerMusicExtension(
     description: "Report a real task-state change only when there is evidence.",
     promptGuidelines: [
       "Use music_report_task for the active task when a new work instruction actually starts, verified progress is made, the same obstacle repeatedly appears without new evidence, or a known task resumes.",
-      "Do not use music_report_task for one failed test, elapsed time, a guess, a clarification reply, or an unchanged state; blocked requires repeated attempts with no new evidence.",
+      "Use wait only for an explicit unanswered question: cue plays once; continuous uses the waiting playlist. Continue after the answer. Do not invent waiting for a slow build or an ordinary clarification reply.",
+      "Use celebrate only when the complete requested outcome is verified and only follow-up cleanup remains; rebut immediately reverses contradicted completion. Deliver finishes a current celebration without starting another track; cancel stops immediately.",
+      "Do not use music_report_task for one failed test, elapsed time, a guess, or an unchanged state; blocked requires repeated attempts with no new evidence.",
     ],
     outputSchema: {
       type: "object",
       properties: {
         taskId: { type: "string" },
-        state: { type: "string", enum: TASK_STATES },
+        state: { type: "string" },
+        action: { type: "string", enum: MUSIC_REPORT_ACTIONS },
         evidence: { type: "string" },
+        waitMode: { type: "string", enum: ["cue", "continuous"] },
       },
-      required: ["taskId", "state", "evidence"],
+      required: ["taskId", "state", "action", "evidence"],
       additionalProperties: false,
     },
     parameters: {
       type: "object",
       properties: {
-        action: { type: "string", enum: ["start", "progress", "resume"] },
+        action: { type: "string", enum: MUSIC_REPORT_ACTIONS },
         taskId: { type: "string", minLength: 1 },
         state: { type: "string", enum: TASK_STATES },
         evidence: { type: "string", minLength: 1 },
+        waitMode: { type: "string", enum: ["cue", "continuous"] },
       },
       required: ["action", "taskId", "evidence"],
       additionalProperties: false,
@@ -164,6 +213,14 @@ export function registerMusicExtension(
     next: async (current, ctx) => {
       if (await current.controller.next()) ctx.ui.notify("Skipped to next track", "info");
     },
+    take: async (current, ctx) => {
+      await current.authority.take();
+      if (await current.progress.reactivate()) {
+        ctx.ui.notify("This Pi session now owns music playback", "info");
+      } else {
+        ctx.ui.notify("Playback ownership taken; this session has no playable task", "warning");
+      }
+    },
   };
 
   pi.registerCommand("music", {
@@ -176,7 +233,7 @@ export function registerMusicExtension(
     handler: async (args, ctx) => {
       const action = actions[args.trim().toLowerCase()];
       if (!action) {
-        ctx.ui.notify("Use /music pause, /music resume, or /music next", "warning");
+        ctx.ui.notify("Use /music pause, /music resume, /music next, or /music take", "warning");
         return;
       }
 

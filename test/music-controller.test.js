@@ -316,6 +316,43 @@ test("a stale transition cannot start after a newer silent state", async () => {
   ]);
 });
 
+test("a one-shot cue stops rotating after its track ends", async () => {
+  const calls = [];
+  let ended;
+  const player = {
+    play(file, onEnd) { calls.push(["play", file]); ended = onEnd; },
+    pause() {}, resume() {}, stop() { calls.push(["stop"]); },
+  };
+  const controller = createMusicController({
+    playlists: { waiting: { tracks: ["cue.wav"], mode: "sequence" } },
+    player,
+  });
+
+  await controller.applyFixedState("waiting", { oneShot: true, immediate: true });
+  ended();
+
+  assert.deepEqual(calls, [["play", "cue.wav"]]);
+});
+
+test("a delivery marker lets a celebration end without starting another track", async () => {
+  const calls = [];
+  let ended;
+  const player = {
+    play(file, onEnd) { calls.push(["play", file]); ended = onEnd; },
+    pause() {}, resume() {}, stop() { calls.push(["stop"]); },
+  };
+  const controller = createMusicController({
+    playlists: { celebrating: { tracks: ["done.wav", "again.wav"], mode: "sequence" } },
+    player,
+  });
+
+  await controller.applyFixedState("celebrating");
+  await controller.finishAfterCurrent();
+  ended();
+
+  assert.deepEqual(calls, [["play", "done.wav"]]);
+});
+
 test("an unavailable track is skipped and reported once", async () => {
   const calls = [];
   const unavailable = [];

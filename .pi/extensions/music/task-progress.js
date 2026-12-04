@@ -1,8 +1,21 @@
 export const TASK_STATES = ["exploring", "advancing", "blocked"];
+export const MUSIC_REPORT_ACTIONS = [
+  "start",
+  "progress",
+  "resume",
+  "wait",
+  "continue",
+  "celebrate",
+  "rebut",
+  "deliver",
+  "cancel",
+];
 const VALID_STATES = new Set(TASK_STATES);
 
 export function createTaskProgressCoordinator({
   applyState,
+  stop = () => {},
+  finishAfterCurrent = () => {},
   afterMs = setTimeout,
   cancel = clearTimeout,
   settleDelayMs = 5000,
@@ -10,7 +23,8 @@ export function createTaskProgressCoordinator({
   const taskStates = new Map();
   let currentTaskId;
   let playbackState;
-  let desiredState;
+  let desiredTaskState;
+  let transientState;
   let pendingTimer;
   let pendingState;
 
@@ -20,14 +34,23 @@ export function createTaskProgressCoordinator({
     pendingState = undefined;
   }
 
-  async function commit(state) {
-    const result = applyState(state);
+  async function commit(state, options) {
+    const result = applyState(state, options);
     const applied = result?.then ? await result : result;
     playbackState = applied === false ? null : state;
+    if (applied !== false) desiredTaskState = state;
+    return applied;
+  }
+
+  async function stopPlayback() {
+    clearPending();
+    transientState = undefined;
+    playbackState = null;
+    await stop();
   }
 
   async function requestPlayback(state) {
-    desiredState = state;
+    desiredTaskState = state;
 
     if (playbackState === undefined || playbackState === null) {
       clearPending();
@@ -44,48 +67,164 @@ export function createTaskProgressCoordinator({
     clearPending();
     pendingState = state;
     pendingTimer = afterMs(async () => {
-      if (desiredState !== state) return;
+      if (desiredTaskState !== state) return;
       pendingTimer = undefined;
       pendingState = undefined;
       await commit(state);
     }, settleDelayMs);
   }
 
+  function validateIdentity(action, taskId, evidence) {
+    if (typeof taskId !== "string" || taskId.trim().length === 0) {
+      throw new Error("taskId is required");
+    }
+    if (typeof evidence !== "string" || evidence.trim().length === 0) {
+      throw new Error("evidence is required");
+    }
+    if (!MUSIC_REPORT_ACTIONS.includes(action)) {
+      throw new Error(`Unknown task action: ${action}`);
+    }
+  }
+
+  function validateCurrent(taskId) {
+    if (taskId !== currentTaskId) {
+      throw new Error(`Cannot report progress for inactive task: ${taskId}`);
+    }
+  }
+
   return {
-    async report({ action, taskId, state, evidence }) {
-      if (typeof taskId !== "string" || taskId.trim().length === 0) {
-        throw new Error("taskId is required");
-      }
-      if (typeof evidence !== "string" || evidence.trim().length === 0) {
-        throw new Error("evidence is required");
-      }
+    async report({ action, taskId, state, evidence, waitMode = "continuous" }) {
+      validateIdentity(action, taskId, evidence);
 
       if (action === "resume") {
         const remembered = taskStates.get(taskId);
         if (!remembered) throw new Error(`Cannot resume unknown task: ${taskId}`);
+        clearPending();
         currentTaskId = taskId;
-        await requestPlayback(remembered);
-        return { taskId, state: remembered, evidence };
+        transientState = undefined;
+        taskStates.set(taskId, remembered);
+        await commit(remembered);
+        return { taskId, state: remembered, action, evidence };
       }
 
       if (action === "start") {
         if (state !== "exploring") throw new Error("A started task must be exploring");
         if (taskStates.has(taskId)) throw new Error(`Task already exists: ${taskId}`);
         currentTaskId = taskId;
+        transientState = undefined;
         taskStates.set(taskId, state);
         await requestPlayback(state);
-        return { taskId, state, evidence };
+        return { taskId, state, action, evidence };
       }
 
-      if (action !== "progress") throw new Error(`Unknown task action: ${action}`);
-      if (taskId !== currentTaskId) {
-        throw new Error(`Cannot report progress for inactive task: ${taskId}`);
-      }
-      if (!VALID_STATES.has(state)) throw new Error(`Unknown task state: ${state}`);
+      validateCurrent(taskId);
 
-      taskStates.set(taskId, state);
-      await requestPlayback(state);
-      return { taskId, state, evidence };
+      if (action === "progress") {
+        if (!VALID_STATES.has(state)) throw new Error(`Unknown task state: ${state}`);
+        taskStates.set(taskId, state);
+        transientState = undefined;
+        await requestPlayback(state);
+        return { taskId, state, action, evidence };
+      }
+
+      if (action === "wait") {
+        if (waitMode !== "cue" && waitMode !== "continuous") {
+          throw new Error(`Unknown wait mode: ${waitMode}`);
+        }
+        clearPending();
+        transientState = "waiting";
+        await commit("waiting", { oneShot: waitMode === "cue", immediate: true });
+        return { taskId, state: "waiting", action, evidence, waitMode };
+      }
+
+      if (action === "continue") {
+        const remembered = taskStates.get(taskId);
+        if (!remembered) throw new Error(`Cannot continue unknown task: ${taskId}`);
+        clearPending();
+        transientState = undefined;
+        await commit(remembered, { immediate: true });
+        return { taskId, state: remembered, action, evidence };
+      }
+
+      if (action === "celebrate") {
+        if (transientState === "celebrating") {
+          return { taskId, state: "celebrating", action, evidence };
+        }
+        clearPending();
+        transientState = "celebrating";
+        await commit("celebrating", { immediate: true });
+        return { taskId, state: "celebrating", action, evidence };
+      }
+
+      if (action === "rebut") {
+        const remembered = taskStates.get(taskId);
+        if (!remembered) throw new Error(`Cannot rebut unknown task: ${taskId}`);
+        clearPending();
+        transientState = undefined;
+        await commit(remembered, { immediate: true, hardStop: true });
+        return { taskId, state: remembered, action, evidence };
+      }
+
+      if (action === "deliver") {
+        clearPending();
+        if (transientState === "celebrating") {
+          await finishAfterCurrent();
+        } else {
+          await stopPlayback();
+        }
+        taskStates.delete(taskId);
+        currentTaskId = undefined;
+        return { taskId, state: "delivered", action, evidence };
+      }
+
+      clearPending();
+      await stopPlayback();
+      taskStates.delete(taskId);
+      currentTaskId = undefined;
+      return { taskId, state: "cancelled", action, evidence };
+    },
+
+    async waitForInput(waitMode = "continuous") {
+      if (!currentTaskId) return false;
+      await this.report({
+        action: "wait",
+        taskId: currentTaskId,
+        evidence: "Pi is waiting on a blocking UI prompt",
+        waitMode,
+      });
+      return true;
+    },
+
+    async resumeInput() {
+      if (!currentTaskId || transientState !== "waiting") return false;
+      await this.report({
+        action: "continue",
+        taskId: currentTaskId,
+        evidence: "Pi UI prompt ended",
+      });
+      return true;
+    },
+
+    loseOwnership() {
+      clearPending();
+      playbackState = null;
+    },
+
+    async reactivate() {
+      const state = transientState === "waiting" || transientState === "celebrating"
+        ? transientState
+        : taskStates.get(currentTaskId);
+      if (!state || !currentTaskId) return false;
+      clearPending();
+      await commit(state, { immediate: true, force: true });
+      return playbackState === state;
+    },
+
+    async idleSilence() {
+      if (transientState === "waiting") return false;
+      if (transientState === "celebrating") return false;
+      await stopPlayback();
+      return true;
     },
 
     shutdown() {

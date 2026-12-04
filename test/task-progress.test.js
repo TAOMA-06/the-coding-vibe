@@ -99,6 +99,65 @@ test("queued progress and a non-exploring start cannot replace the active task",
   );
 });
 
+test("waiting can cue once or persist, then restores the task without making a new task", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({
+    applyState: (state, options) => playback.push([state, options]),
+  });
+
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "wait", taskId: "login", evidence: "question", waitMode: "cue" });
+  await progress.report({ action: "continue", taskId: "login", evidence: "answered" });
+  await progress.report({ action: "wait", taskId: "login", evidence: "blocking dialog" });
+  await progress.report({ action: "continue", taskId: "login", evidence: "answered again" });
+
+  assert.deepEqual(playback, [
+    ["exploring", undefined],
+    ["waiting", { oneShot: true, immediate: true }],
+    ["exploring", { immediate: true }],
+    ["waiting", { oneShot: false, immediate: true }],
+    ["exploring", { immediate: true }],
+  ]);
+});
+
+test("completion is immediate, deduplicated, reversible, and delivered without a new track", async () => {
+  const playback = [];
+  let finished = 0;
+  const progress = createTaskProgressCoordinator({
+    applyState: (state, options) => playback.push([state, options]),
+    finishAfterCurrent: () => { finished += 1; },
+  });
+
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "full target verified" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "same verification" });
+  await progress.report({ action: "rebut", taskId: "login", evidence: "regression found" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "fully verified again" });
+  await progress.report({ action: "deliver", taskId: "login", evidence: "done" });
+
+  assert.equal(finished, 1);
+  assert.deepEqual(playback, [
+    ["exploring", undefined],
+    ["celebrating", { immediate: true }],
+    ["exploring", { immediate: true, hardStop: true }],
+    ["celebrating", { immediate: true }],
+  ]);
+});
+
+test("cancel and an idle stop silence playback without completing a task", async () => {
+  let stops = 0;
+  const progress = createTaskProgressCoordinator({
+    applyState: () => true,
+    stop: () => { stops += 1; },
+  });
+
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.idleSilence();
+  await progress.report({ action: "cancel", taskId: "login", evidence: "cancelled" });
+
+  assert.equal(stops, 2);
+});
+
 test("returning to the current state cancels a short-lived switch", async () => {
   const clock = fakeClock();
   const playback = [];

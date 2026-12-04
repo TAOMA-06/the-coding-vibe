@@ -12,6 +12,24 @@
         "/Users/me/Music/advancing.wav"
       ],
       "mode": "sequence"
+    },
+    "blocked": {
+      "tracks": [
+        "./media/blocked.wav"
+      ],
+      "mode": "sequence"
+    },
+    "waiting": {
+      "tracks": [
+        "./media/waiting.wav"
+      ],
+      "mode": "sequence"
+    },
+    "celebrating": {
+      "tracks": [
+        "./media/celebrating.wav"
+      ],
+      "mode": "sequence"
     }
   }
 }

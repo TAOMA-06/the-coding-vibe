@@ -41,15 +41,17 @@ export function createMusicController({
     return true;
   }
 
-  async function playTrack(state, trackToPlay) {
-    const playback = { state, track: trackToPlay };
+  async function playTrack(state, trackToPlay, options = {}) {
+    const playback = { state, track: trackToPlay, options };
     activePlayback = playback;
 
     await player.play(
       trackToPlay,
       () => {
         if (!finishPlayback(playback)) return;
-        if (!manuallyPaused && latestState === state) void playNext(state);
+        if (!options.oneShot && !options.finishAfterCurrent && !manuallyPaused && latestState === state) {
+          void playNext(state);
+        }
       },
       (error) => {
         if (!finishPlayback(playback)) return;
@@ -59,7 +61,7 @@ export function createMusicController({
           onUnavailable(trackToPlay, error);
         }
         void (async () => {
-          if (!manuallyPaused && latestState === state && await playNext(state)) return;
+          if (!options.oneShot && !options.finishAfterCurrent && !manuallyPaused && latestState === state && await playNext(state, options)) return;
           if (player.supportsCrossfade) await player.stop();
         })();
       },
@@ -67,18 +69,19 @@ export function createMusicController({
     return Boolean(activePlayback);
   }
 
-  async function playNext(state) {
+  async function playNext(state, options = {}) {
     const playlist = playlistByState.get(state);
     if (!playlist) return false;
 
     const nextTrack = playlist.next();
     if (!nextTrack) return false;
-    return playTrack(state, nextTrack);
+    return playTrack(state, nextTrack, options);
   }
 
-  async function applyFixedState(state) {
+  async function applyFixedState(state, options = {}) {
     latestState = state;
     const version = ++transitionVersion;
+    if (options.force) manuallyPaused = false;
     if (manuallyPaused) return true;
     if (activePlayback?.state === state) return true;
     if (!playlistByState.get(state)?.hasTracks()) {
@@ -86,15 +89,31 @@ export function createMusicController({
       return false;
     }
 
-    await stopActiveTrack({ keepAudioForCrossfade: player.supportsCrossfade });
+    await stopActiveTrack({
+      keepAudioForCrossfade: player.supportsCrossfade && !options.hardStop,
+    });
     if (version !== transitionVersion || manuallyPaused || latestState !== state) {
       return false;
     }
-    return playNext(state);
+    return playNext(state, options);
   }
 
   return {
     applyFixedState,
+
+    async silence() {
+      transitionVersion += 1;
+      latestState = undefined;
+      pendingPlayback = undefined;
+      await stopActiveTrack();
+      return true;
+    },
+
+    async finishAfterCurrent() {
+      if (!activePlayback) return false;
+      activePlayback.options.finishAfterCurrent = true;
+      return true;
+    },
 
     async pause() {
       transitionVersion += 1;
