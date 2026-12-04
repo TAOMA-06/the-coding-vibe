@@ -8,7 +8,7 @@ A project-local Pi extension that plays local music according to the agent's cur
 - A structured `music_report_task` tool for evidence-based task updates.
 - Automatic waiting music for Pi UI prompts.
 - Sequence and shuffled playlist modes.
-- Three-second crossfades between tracks on macOS.
+- Three-second crossfades between ordinary local tracks on macOS; authorized Apple Music downloads play in Music.app.
 - One-command playback start, plus manual pause, resume, skip, and playback ownership controls.
 - Shared per-user playback ownership across multiple Pi sessions.
 - Automatic removal of unplayable tracks from the current session.
@@ -106,7 +106,7 @@ Supported report actions:
 
 Reports are not inferred from build duration, a single failed test, an ordinary error, or an unanswered silence. On an active playback state, ordinary state changes settle for five seconds before switching; returning to the previous state during that window cancels the pending transition.
 
-Pi's `ui_prompt_start` and `ui_prompt_end` events also enter and leave the waiting state automatically. A normal agent pause becomes silent while retaining task state.
+Pi's `ui_prompt_start` and `ui_prompt_end` events also enter and leave the waiting state automatically. Finishing an answer leaves the current playlist playing without restarting the track. Manually paused music stays paused; aborting a run still stops playback.
 
 ## Commands
 
@@ -120,7 +120,7 @@ Only one Pi session per operating-system user controls playback at a time. Backg
 
 ## Playback Behavior
 
-The JavaScript extension starts a long-lived Swift helper. The helper uses `AVAudioPlayer` from AVFoundation and accepts line-delimited JSON commands over standard input.
+The JavaScript extension starts a long-lived Swift helper. Ordinary files play through `AVAudioPlayer`. For protected `.m4p` downloads, the helper asks Music.app to play the configured file once and waits for its playback position to advance. Use a signed-in, authorized Music app and allow the terminal or Pi host to control Music when macOS prompts (System Settings → Privacy & Security → Automation). This uses Music's current player; switching to or from these tracks does not crossfade.
 
 Normal track and state changes use approximately three seconds of volume crossfading. Waiting cues, hard stops, and ownership handoffs stop the previous audio before the new event when overlap would be misleading. Playback is stopped and the helper process is shut down when the Pi session exits.
 
@@ -151,4 +151,8 @@ Check JavaScript syntax and type-check the Swift helper:
 npm run check
 ```
 
-The tests cover configuration loading, task transitions, waiting behavior, playlist sequencing, playback ownership, failure handling, and the macOS player protocol. They use controlled clocks and fake players; no real audio file is needed.
+The tests cover configuration loading, task transitions, waiting behavior, playlist sequencing, playback ownership, failure handling, and the macOS player protocol. The default suite uses controlled clocks and fake players; no real audio file is needed. To include the opt-in Music.app playback test, set `PI_TEST_M4P` to the absolute path of an authorized download. This test controls Music.app.
+
+## License
+
+[MIT](LICENSE). Music files are not included.

@@ -330,13 +330,6 @@ export function createTaskProgressCoordinator({
       return playbackState === state;
     },
 
-    async idleSilence() {
-      if (transientState === "waiting") return false;
-      if (transientState === "celebrating" && drainingCelebration) return false;
-      await stopPlayback();
-      return true;
-    },
-
     shutdown() {
       clearPending();
     },

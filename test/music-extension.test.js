@@ -152,7 +152,7 @@ test("a real Pi prompt can wait before any task starts", async () => {
   ]);
 });
 
-test("a real Pi prompt switches immediately and restores without a new task", async () => {
+test("a Pi prompt restores the task track and a normal answer leaves it playing", async () => {
   const pi = fakePi();
   const player = recordingPlayer();
   registerMusicExtension(pi, {
@@ -179,7 +179,6 @@ test("a real Pi prompt switches immediately and restores without a new task", as
     ["play", "/music/waiting.wav"],
     ["stop"],
     ["play", "/music/exploring.wav"],
-    ["stop"],
   ]);
 });
 
@@ -226,7 +225,7 @@ test("bare /music takes ownership and starts the first available exploring track
   assert.deepEqual(ctx.notices, [["Music playing", "info"]]);
 });
 
-test("bare /music restores the remembered task instead of exploring", async () => {
+test("after an abort, bare /music restores the remembered task instead of exploring", async () => {
   const pi = fakePi();
   const player = recordingPlayer();
   registerMusicExtension(pi, {
@@ -246,7 +245,8 @@ test("bare /music restores the remembered task instead of exploring", async () =
   await tool.execute("2", {
     action: "progress", taskId: "login", state: "advancing", evidence: "verified progress",
   });
-  await pi.handlers.get("agent_settled")({});
+  await pi.handlers.get("agent_settled")({ aborted: true });
+  assert.deepEqual(player.calls, [["play", "/music/exploring.wav"], ["stop"]]);
   await pi.commands.get("music").handler("", ctx);
 
   assert.deepEqual(player.calls, [

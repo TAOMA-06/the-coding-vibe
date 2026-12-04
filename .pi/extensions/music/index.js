@@ -144,7 +144,6 @@ export function registerMusicExtension(
 
   pi.on("agent_settled", async (event) => {
     if (event?.aborted) await runtime?.progress.abort();
-    else await runtime?.progress.idleSilence();
   });
 
   pi.on("ui_prompt_start", async () => {

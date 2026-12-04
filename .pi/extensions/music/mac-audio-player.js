@@ -192,12 +192,9 @@ export function createMacAudioPlayer({
       callbacks.clear();
       replacements.clear();
       activeId = undefined;
-      try {
-        child.stdin.write('{"cmd":"shutdown"}\n');
-        child.stdin.end?.();
-      } finally {
-        child.kill?.("SIGTERM");
-      }
+      // The helper must stop the external Music app before it exits. EOF also
+      // runs its cleanup if the parent process disappears without this command.
+      child.stdin.end('{"cmd":"shutdown"}\n');
     },
   };
 }

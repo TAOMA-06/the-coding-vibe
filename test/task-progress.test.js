@@ -253,14 +253,14 @@ test("repeated answers cannot undo a restored celebration", async () => {
   assert.equal(playback.filter((state) => state === "exploring").length, 1);
 });
 
-test("ordinary idle silence does not forget the verified celebration result", async () => {
+test("aborting playback does not forget the verified celebration result", async () => {
   const playback = [];
   const progress = createTaskProgressCoordinator({
     applyState: (state) => playback.push(state),
   });
   await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
   await progress.report({ action: "celebrate", taskId: "login", evidence: "verified" });
-  await progress.idleSilence();
+  await progress.abort();
   await progress.report({ action: "progress", taskId: "login", state: "advancing", evidence: "cleanup only" });
   await progress.report({ action: "celebrate", taskId: "login", evidence: "same verification" });
 
@@ -282,7 +282,7 @@ test("a waiting prompt restores an existing celebration without replaying it", a
   assert.deepEqual(playback, ["exploring", "celebrating", "waiting", "celebrating"]);
 });
 
-test("cancel and an idle stop silence playback without completing a task", async () => {
+test("abort and cancel both stop playback", async () => {
   let stops = 0;
   const progress = createTaskProgressCoordinator({
     applyState: () => true,
@@ -290,7 +290,7 @@ test("cancel and an idle stop silence playback without completing a task", async
   });
 
   await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
-  await progress.idleSilence();
+  await progress.abort();
   await progress.report({ action: "cancel", taskId: "login", evidence: "cancelled" });
 
   assert.equal(stops, 2);
