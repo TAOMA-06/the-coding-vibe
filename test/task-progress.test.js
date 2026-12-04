@@ -99,6 +99,16 @@ test("queued progress and a non-exploring start cannot replace the active task",
   );
 });
 
+test("a taskless prompt can be taken and reactivated", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({ applyState: (state) => playback.push(state) });
+  await progress.waitForInput("continuous");
+  progress.loseOwnership();
+
+  assert.equal(await progress.reactivate(), true);
+  assert.deepEqual(playback, ["waiting", "waiting"]);
+});
+
 test("waiting can cue once or persist, then restores the task without making a new task", async () => {
   const playback = [];
   const progress = createTaskProgressCoordinator({
@@ -166,6 +176,18 @@ test("an answer restores progress reported while the prompt was open", async () 
   await progress.report({ action: "continue", taskId: "login", evidence: "answered" });
 
   assert.deepEqual(playback, ["exploring", "waiting", "advancing"]);
+});
+
+test("a verified task keeps its deduplication after another task and resume", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({ applyState: (state) => playback.push(state) });
+  await progress.report({ action: "start", taskId: "one", state: "exploring", evidence: "started" });
+  await progress.report({ action: "celebrate", taskId: "one", evidence: "verified" });
+  await progress.report({ action: "start", taskId: "two", state: "exploring", evidence: "interruption" });
+  await progress.report({ action: "resume", taskId: "one", evidence: "back" });
+  await progress.report({ action: "celebrate", taskId: "one", evidence: "same verification" });
+
+  assert.equal(playback.filter((state) => state === "celebrating").length, 1);
 });
 
 test("progress reported during a prompt overrides the pre-wait celebration", async () => {

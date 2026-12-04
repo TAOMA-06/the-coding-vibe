@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  closeSync,
   existsSync,
-  mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -65,15 +67,38 @@ export function createPlaybackAuthority({
 
   async function withLock(operation) {
     for (let attempt = 0; attempt < 100; attempt += 1) {
+      let descriptor;
       try {
-        mkdirSync(lockPath);
+        descriptor = openSync(lockPath, "wx");
+        writeFileSync(descriptor, String(pid));
+        closeSync(descriptor);
+        descriptor = undefined;
         try {
           return operation();
         } finally {
-          rmSync(lockPath, { recursive: true, force: true });
+          unlinkSync(lockPath);
         }
       } catch (error) {
+        if (descriptor !== undefined) closeSync(descriptor);
         if (error?.code !== "EEXIST") throw error;
+        let holderPid;
+        try {
+          holderPid = Number.parseInt(readFileSync(lockPath, "utf8"), 10);
+        } catch {
+          holderPid = undefined;
+        }
+        let stale = Number.isInteger(holderPid) && !processAlive(holderPid);
+        if (!stale) {
+          try {
+            stale = Date.now() - statSync(lockPath).mtimeMs > 5000;
+          } catch {
+            stale = true;
+          }
+        }
+        if (stale) {
+          rmSync(lockPath, { recursive: true, force: true });
+          continue;
+        }
         await sleep(5);
       }
     }
@@ -288,12 +313,14 @@ export function createPlaybackAuthority({
         const { pending: _pending, ...owner } = record;
         atomicWrite(ownerPath, owner);
       } else if (own(record) && record.pending) {
-        const acknowledgement = `${ownerPath}.${record.pending.requestId}.ack`;
-        if (existsSync(acknowledgement)) {
+        if (processAlive(record.pending.pid)) {
           atomicWrite(ownerPath, {
             sessionId: record.pending.sessionId,
             pid: record.pending.pid,
           });
+        } else {
+          const { pending: _pending, ...owner } = record;
+          atomicWrite(ownerPath, owner);
         }
       } else if (own(record)) {
         rmSync(ownerPath, { force: true });

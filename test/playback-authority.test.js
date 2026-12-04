@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -55,7 +55,6 @@ test("owner shutdown completes an acknowledged takeover", async () => {
     await first.acquire();
     const transfer = second.take();
     await new Promise((resolve) => setTimeout(resolve, 2));
-    await first.poll();
     await first.release();
 
     assert.equal(await transfer, true);
@@ -92,6 +91,21 @@ test("an abandoned acknowledged takeover can be replaced safely", async () => {
     assert.equal(third.isOwner(), true);
   } finally {
     openGate();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a crash-stale lock file is recovered before acquisition", async () => {
+  const root = mkdtempSync(join(tmpdir(), "pi-music-authority-"));
+  try {
+    const ownerPath = join(root, "owner.json");
+    writeFileSync(`${ownerPath}.lock`, "999999");
+    const authority = createPlaybackAuthority({
+      ...authorityOptions(root, "first"),
+      processAlive: () => false,
+    });
+    assert.equal(await authority.acquire(), true);
+  } finally {
     rmSync(root, { recursive: true, force: true });
   }
 });

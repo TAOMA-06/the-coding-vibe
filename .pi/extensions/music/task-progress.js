@@ -30,7 +30,7 @@ export function createTaskProgressCoordinator({
   let waitingReturnState;
   let resumeAllowed = true;
   let drainingCelebration = false;
-  let celebrationVerified = false;
+  const verifiedTasks = new Set();
   let pendingTimer;
   let pendingState;
 
@@ -113,7 +113,6 @@ export function createTaskProgressCoordinator({
         clearPending();
         resumeAllowed = true;
         drainingCelebration = false;
-        celebrationVerified = false;
         currentTaskId = taskId;
         transientState = undefined;
         transientOptions = undefined;
@@ -130,7 +129,6 @@ export function createTaskProgressCoordinator({
         if (drainingCelebration) await stopPlayback();
         resumeAllowed = true;
         drainingCelebration = false;
-        celebrationVerified = false;
         currentTaskId = taskId;
         transientState = undefined;
         transientOptions = undefined;
@@ -196,11 +194,11 @@ export function createTaskProgressCoordinator({
       }
 
       if (action === "celebrate") {
-        if (celebrationVerified) {
+        if (verifiedTasks.has(taskId)) {
           return { taskId, state: "celebrating", action, evidence };
         }
         clearPending();
-        celebrationVerified = true;
+        verifiedTasks.add(taskId);
         transientState = "celebrating";
         transientOptions = undefined;
         waitingTaskId = undefined;
@@ -215,7 +213,7 @@ export function createTaskProgressCoordinator({
         const nextState = state ?? remembered;
         if (!VALID_STATES.has(nextState)) throw new Error(`Unknown task state: ${nextState}`);
         taskStates.set(taskId, nextState);
-        celebrationVerified = false;
+        verifiedTasks.delete(taskId);
         clearPending();
         transientState = undefined;
         transientOptions = undefined;
@@ -233,6 +231,7 @@ export function createTaskProgressCoordinator({
           await stopPlayback();
         }
         taskStates.delete(taskId);
+        verifiedTasks.delete(taskId);
         currentTaskId = undefined;
         resumeAllowed = false;
         return { taskId, state: "delivered", action, evidence };
@@ -241,6 +240,7 @@ export function createTaskProgressCoordinator({
       clearPending();
       await stopPlayback();
       taskStates.delete(taskId);
+      verifiedTasks.delete(taskId);
       currentTaskId = undefined;
       resumeAllowed = false;
       return { taskId, state: "cancelled", action, evidence };
@@ -307,7 +307,8 @@ export function createTaskProgressCoordinator({
       const state = transientState === "waiting" || transientState === "celebrating"
         ? transientState
         : taskStates.get(currentTaskId);
-      if (!state || !currentTaskId || transientOptions?.consumed) return false;
+      const tasklessPrompt = !currentTaskId && transientState === "waiting";
+      if (!state || (!currentTaskId && !tasklessPrompt) || transientOptions?.consumed) return false;
       clearPending();
       await commit(state, { ...transientOptions, force: true });
       return playbackState === state;
