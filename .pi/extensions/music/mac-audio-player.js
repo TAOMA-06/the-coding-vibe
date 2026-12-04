@@ -167,6 +167,10 @@ export function createMacAudioPlayer({
     },
 
     stop() {
+      for (const callback of callbacks.values()) {
+        callback.resolveStart?.(false);
+        callback.resolveStart = undefined;
+      }
       callbacks.clear();
       replacements.clear();
       activeId = undefined;
@@ -184,6 +188,7 @@ export function createMacAudioPlayer({
       if (!helper) return;
       const child = helper;
       helper = undefined;
+      for (const callback of callbacks.values()) callback.resolveStart?.(false);
       callbacks.clear();
       replacements.clear();
       activeId = undefined;

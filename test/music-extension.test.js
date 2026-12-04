@@ -123,6 +123,7 @@ test("only the agent's active task reports can switch task ownership", async () 
   await tool.execute("6", { action: "progress", taskId: "button", state: "blocked", evidence: "repeated" });
   await flush();
   await tool.execute("7", { action: "resume", taskId: "login", evidence: "back to login" });
+  await flush();
 
   assert.deepEqual(player.calls, [
     ["play", "/music/exploring.wav"],
@@ -325,6 +326,39 @@ test("taking ownership with no playable target stops both sessions", async () =>
   assert.deepEqual(firstPlayer.calls, [["play", "/music/first.wav"], ["stop"]]);
   assert.deepEqual(secondPlayer.calls, []);
   assert.match(secondCtx.notices[0][0], /no playable task/);
+});
+
+test("configured cue mode applies to explicit waits and cannot be skipped into a loop", async () => {
+  const pi = fakePi();
+  const calls = [];
+  let cueEnd;
+  const player = {
+    play(file, onEnd) { calls.push(["play", file]); if (file.endsWith("cue.wav")) cueEnd = onEnd; },
+    pause() { calls.push(["pause"]); },
+    resume() { calls.push(["resume"]); },
+    stop() { calls.push(["stop"]); },
+  };
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+      waiting: { tracks: ["/music/cue.wav"], mode: "sequence", playStyle: "cue" },
+    }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("agent_start")({});
+  const tool = pi.tools.get("music_report_task");
+  await tool.execute("1", { action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await tool.execute("2", { action: "wait", taskId: "login", evidence: "question" });
+  cueEnd();
+  await pi.commands.get("music").handler("next", ctx);
+
+  assert.deepEqual(calls, [
+    ["play", "/music/exploring.wav"],
+    ["stop"],
+    ["play", "/music/cue.wav"],
+  ]);
 });
 
 test("a delivered celebration cannot be resumed or replayed", async () => {

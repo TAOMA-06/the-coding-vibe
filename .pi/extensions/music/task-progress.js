@@ -29,6 +29,7 @@ export function createTaskProgressCoordinator({
   let waitingTaskId;
   let waitingReturnState;
   let resumeAllowed = true;
+  let drainingCelebration = false;
   let pendingTimer;
   let pendingState;
 
@@ -53,6 +54,7 @@ export function createTaskProgressCoordinator({
     waitingTaskId = undefined;
     waitingReturnState = undefined;
     playbackState = null;
+    drainingCelebration = false;
     await stop();
   }
 
@@ -104,24 +106,26 @@ export function createTaskProgressCoordinator({
       validateIdentity(action, taskId, evidence);
 
       if (action === "resume") {
-        resumeAllowed = true;
         const remembered = taskStates.get(taskId);
         if (!remembered) throw new Error(`Cannot resume unknown task: ${taskId}`);
         clearPending();
+        resumeAllowed = true;
+        drainingCelebration = false;
         currentTaskId = taskId;
         transientState = undefined;
         transientOptions = undefined;
         waitingTaskId = undefined;
         waitingReturnState = undefined;
         taskStates.set(taskId, remembered);
-        await commit(remembered);
+        await requestPlayback(remembered);
         return { taskId, state: remembered, action, evidence };
       }
 
       if (action === "start") {
-        resumeAllowed = true;
         if (state !== "exploring") throw new Error("A started task must be exploring");
         if (taskStates.has(taskId)) throw new Error(`Task already exists: ${taskId}`);
+        resumeAllowed = true;
+        drainingCelebration = false;
         currentTaskId = taskId;
         transientState = undefined;
         transientOptions = undefined;
@@ -152,7 +156,11 @@ export function createTaskProgressCoordinator({
           throw new Error(`Unknown wait mode: ${waitMode}`);
         }
         clearPending();
-        if (transientState !== "waiting" || waitingTaskId !== taskId) {
+        const isSameWait = transientState === "waiting" && waitingTaskId === taskId;
+        if (isSameWait && transientOptions?.oneShot === (waitMode === "cue")) {
+          return { taskId, state: "waiting", action, evidence, waitMode };
+        }
+        if (!isSameWait) {
           waitingReturnState = transientState === "celebrating"
             ? "celebrating"
             : taskStates.get(taskId);
@@ -213,6 +221,7 @@ export function createTaskProgressCoordinator({
       if (action === "deliver") {
         clearPending();
         if (transientState === "celebrating") {
+          drainingCelebration = true;
           await finishAfterCurrent();
         } else {
           await stopPlayback();
@@ -257,8 +266,18 @@ export function createTaskProgressCoordinator({
       playbackState = null;
     },
 
+    playbackEnded(state, options) {
+      if (options.oneShot && transientState === state && transientOptions) {
+        transientOptions.consumed = true;
+      }
+    },
+
     canResume() {
       return resumeAllowed;
+    },
+
+    canSkip() {
+      return resumeAllowed && !(transientState === "waiting" && transientOptions?.oneShot);
     },
 
     async abort() {
@@ -269,7 +288,7 @@ export function createTaskProgressCoordinator({
       const state = transientState === "waiting" || transientState === "celebrating"
         ? transientState
         : taskStates.get(currentTaskId);
-      if (!state || !currentTaskId) return false;
+      if (!state || !currentTaskId || transientOptions?.consumed) return false;
       clearPending();
       await commit(state, { ...transientOptions, force: true });
       return playbackState === state;
@@ -277,7 +296,7 @@ export function createTaskProgressCoordinator({
 
     async idleSilence() {
       if (transientState === "waiting") return false;
-      if (transientState === "celebrating") return false;
+      if (transientState === "celebrating" && drainingCelebration) return false;
       await stopPlayback();
       return true;
     },

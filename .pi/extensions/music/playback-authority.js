@@ -26,8 +26,9 @@ function isProcessAlive(pid) {
   }
 }
 
-export function playbackAuthorityPath(cwd) {
-  const key = createHash("sha256").update(cwd).digest("hex").slice(0, 16);
+export function playbackAuthorityPath() {
+  const uid = process.getuid?.() ?? "user";
+  const key = createHash("sha256").update(String(uid)).digest("hex").slice(0, 12);
   return join(tmpdir(), `pi-music-${key}-owner.json`);
 }
 
@@ -82,13 +83,9 @@ export function createPlaybackAuthority({
     if (lost) return false;
     return withLock(() => {
       const record = readOwner();
-      if (record && own(record)) {
-        lost = false;
-        return !record.requestId;
-      }
+      if (record && own(record)) return !record.pending;
       if (record?.pid && processAlive(record.pid)) return false;
       atomicWrite(ownerPath, { sessionId, pid });
-      lost = false;
       return true;
     });
   }
@@ -97,11 +94,11 @@ export function createPlaybackAuthority({
     if (polling) return polling;
     polling = (async () => {
       const record = readOwner();
-      if (!record || own(record) || lost) return;
-      if (!record.requestId || record.previousSessionId !== sessionId) return;
+      if (!record || !own(record) || !record.pending || lost) return;
       if (await onLost() === false) return;
+      const acknowledgement = `${ownerPath}.${record.pending.requestId}.ack`;
+      atomicWrite(acknowledgement, { sessionId, pid });
       lost = true;
-      atomicWrite(`${ownerPath}.${record.requestId}.ack`, { sessionId, pid });
     })();
     try {
       return await polling;
@@ -115,27 +112,44 @@ export function createPlaybackAuthority({
     timer?.unref?.();
   }
 
+  async function withdraw(requestId) {
+    await withLock(() => {
+      const current = readOwner();
+      if (current?.pending?.requestId === requestId) {
+        const { pending: _pending, ...owner } = current;
+        atomicWrite(ownerPath, owner);
+      }
+    });
+  }
+
   async function takeOnce() {
     const requestId = randomUUID();
     let previous;
     await withLock(() => {
       previous = readOwner();
-      if (own(previous)) {
-        if (previous.requestId) throw new Error("Playback takeover is already pending");
+      if (!previous) {
+        atomicWrite(ownerPath, { sessionId, pid });
+        return;
+      }
+      if (own(previous) && !previous.pending) {
         lost = false;
         return;
       }
-      if (previous?.requestId) throw new Error("Playback takeover is already pending");
+      if (previous.pending) throw new Error("Playback takeover is already pending");
       atomicWrite(ownerPath, {
-        sessionId,
-        pid,
-        requestId,
-        previousSessionId: previous?.sessionId,
+        ...previous,
+        pending: {
+          sessionId,
+          pid,
+          requestId,
+        },
       });
     });
 
     if (!previous || own(previous) || !processAlive(previous.pid)) {
-      await withLock(() => atomicWrite(ownerPath, { sessionId, pid }));
+      if (previous && !own(previous) && !processAlive(previous.pid)) {
+        await withLock(() => atomicWrite(ownerPath, { sessionId, pid }));
+      }
       lost = false;
       return true;
     }
@@ -149,13 +163,15 @@ export function createPlaybackAuthority({
         } catch {
           acknowledgementRecord = undefined;
         }
-        if (acknowledgementRecord?.sessionId !== previous.sessionId) {
-          unlinkSync(acknowledgement);
-        } else {
-          unlinkSync(acknowledgement);
+        unlinkSync(acknowledgement);
+        if (acknowledgementRecord?.sessionId === previous.sessionId) {
           await withLock(() => {
             const current = readOwner();
-            if (!own(current) || current.requestId !== requestId) {
+            if (
+              current?.sessionId !== previous.sessionId ||
+              current.pending?.sessionId !== sessionId ||
+              current.pending?.requestId !== requestId
+            ) {
               throw new Error("Playback takeover was superseded");
             }
             atomicWrite(ownerPath, { sessionId, pid });
@@ -166,6 +182,7 @@ export function createPlaybackAuthority({
       }
       await sleep(20);
     }
+    await withdraw(requestId);
     throw new Error("Previous Pi session did not release music playback");
   }
 
@@ -184,7 +201,12 @@ export function createPlaybackAuthority({
     timer = undefined;
     await withLock(() => {
       const record = readOwner();
-      if (own(record)) rmSync(ownerPath, { force: true });
+      if (record?.pending?.sessionId === sessionId) {
+        const { pending: _pending, ...owner } = record;
+        atomicWrite(ownerPath, owner);
+      } else if (own(record)) {
+        rmSync(ownerPath, { force: true });
+      }
     });
   }
 

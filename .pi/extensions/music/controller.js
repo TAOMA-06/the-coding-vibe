@@ -18,6 +18,7 @@ export function createMusicController({
   playlists,
   player,
   onUnavailable = () => {},
+  onPlaybackEnd = () => {},
 }) {
   const playlistByState = createPlaylists({ track, playlists });
   const reportedUnavailable = new Set();
@@ -28,17 +29,21 @@ export function createMusicController({
   let transitionVersion = 0;
   let stopPromise;
 
-  async function stopActiveTrack({ keepAudioForCrossfade = false } = {}) {
-    if (stopPromise) await stopPromise;
-    if (!activePlayback) return false;
-    if (keepAudioForCrossfade) return true;
-
-    activePlayback = undefined;
-    stopPromise = Promise.resolve(player.stop());
+  async function stopAudio() {
+    if (!stopPromise) stopPromise = Promise.resolve(player.stop());
     const currentStop = stopPromise;
     const stopped = await currentStop;
     if (stopPromise === currentStop) stopPromise = undefined;
     return stopped !== false;
+  }
+
+  async function stopActiveTrack({ keepAudioForCrossfade = false } = {}) {
+    if (stopPromise && await stopPromise === false) return false;
+    if (!activePlayback) return false;
+    if (keepAudioForCrossfade) return true;
+
+    activePlayback = undefined;
+    return stopAudio();
   }
 
   function finishPlayback(playback) {
@@ -56,6 +61,7 @@ export function createMusicController({
       () => {
         if (!finishPlayback(playback)) return;
         if (options.oneShot && latestState === state) latestState = undefined;
+        onPlaybackEnd(state, options);
         if (!options.oneShot && !options.finishAfterCurrent && !manuallyPaused && latestState === state) {
           void playNext(state);
         }
@@ -69,7 +75,7 @@ export function createMusicController({
         }
         void (async () => {
           if (!options.oneShot && !options.finishAfterCurrent && !manuallyPaused && latestState === state && await playNext(state, options)) return;
-          if (player.supportsCrossfade) await player.stop();
+          if (player.supportsCrossfade) await stopAudio();
         })();
       },
     );

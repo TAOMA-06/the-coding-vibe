@@ -70,7 +70,8 @@ export function registerMusicExtension(
   function createRuntime(ctx) {
     const playlists = readPlaylists(ctx.cwd);
     const storedSessionId = ctx.sessionManager?.getSessionId?.();
-    const sessionId = storedSessionId ?? randomUUID();
+    const sessionId = `${storedSessionId ?? "ephemeral"}:${randomUUID()}`;
+    let progress;
     const controller = createMusicController({
       playlists,
       player: createPlayer({
@@ -79,14 +80,16 @@ export function registerMusicExtension(
       onUnavailable(file) {
         ctx.ui.notify(`Skipped unplayable track: ${file}`, "warning");
       },
+      onPlaybackEnd(state, options) {
+        progress?.playbackEnded(state, options);
+      },
     });
-    let progress;
     const authority = createAuthority({
       cwd: ctx.cwd,
       sessionId,
       ownerPath: storedSessionId
-        ? undefined
-        : playbackAuthorityPath(`${ctx.cwd}:${sessionId}`),
+        ? playbackAuthorityPath()
+        : `${playbackAuthorityPath()}.${sessionId}`,
       onLost: async () => {
         const silent = await controller.silence();
         if (!silent) return false;
@@ -202,7 +205,10 @@ export function registerMusicExtension(
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       if (!agentActive) throw new Error("Task reports require an active Pi agent delivery");
       const current = await getRuntime(ctx);
-      const report = await current.progress.report(params);
+      const report = await current.progress.report({
+        ...params,
+        waitMode: params.waitMode ?? current.waitingMode,
+      });
       return {
         content: [{ type: "text", text: `Task music state: ${report.state}` }],
         details: report,
@@ -222,7 +228,7 @@ export function registerMusicExtension(
       }
     },
     next: async (current, ctx) => {
-      if (current.progress.canResume() && await current.controller.next()) {
+      if (current.progress.canSkip() && await current.controller.next()) {
         ctx.ui.notify("Skipped to next track", "info");
       }
     },
