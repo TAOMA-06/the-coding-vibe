@@ -31,6 +31,82 @@ function context() {
   };
 }
 
+test("natural completion rotates at the Pi extension boundary", async () => {
+  const pi = fakePi();
+  const calls = [];
+  const playback = [];
+  const player = {
+    play(file, onEnd) {
+      calls.push(["play", file]);
+      playback.push({ file, onEnd });
+    },
+    pause() { calls.push(["pause"]); },
+    resume() { calls.push(["resume"]); },
+    stop() { calls.push(["stop"]); },
+  };
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: {
+        tracks: ["/music/exploring-a.wav", "/music/exploring-b.wav"],
+        mode: "sequence",
+      },
+      advancing: { tracks: ["/music/advancing.wav"], mode: "sequence" },
+    }),
+  });
+  const ctx = context();
+
+  await pi.handlers.get("session_start")({}, ctx);
+  playback[0].onEnd();
+  playback[1].onEnd();
+  await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
+
+  assert.deepEqual(calls, [
+    ["play", "/music/exploring-a.wav"],
+    ["play", "/music/exploring-b.wav"],
+    ["play", "/music/exploring-a.wav"],
+    ["stop"],
+    ["play", "/music/advancing.wav"],
+  ]);
+});
+
+test("unconfigured commands stay silent", async () => {
+  const pi = fakePi();
+  registerMusicExtension(pi, {
+    createPlayer: recordingPlayer,
+    loadPlaylists: () => ({}),
+  });
+  const ctx = context();
+
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.commands.get("music").handler("next", ctx);
+
+  assert.deepEqual(ctx.notices, []);
+});
+
+test("the same bad path is reported once across states", async () => {
+  const pi = fakePi();
+  const player = {
+    play(_file, _onEnd, onError) { onError(new Error("cannot play")); },
+    pause() {},
+    resume() {},
+    stop() {},
+  };
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/bad.wav"], mode: "sequence" },
+      advancing: { tracks: ["/music/bad.wav"], mode: "sequence" },
+    }),
+  });
+  const ctx = context();
+
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
+
+  assert.equal(ctx.notices.length, 1);
+});
+
 test("an all-unplayable current playlist stops old music without fallback", async () => {
   const pi = fakePi();
   const calls = [];

@@ -129,6 +129,64 @@ test("two next commands while paused advance two tracks", async () => {
   ]);
 });
 
+test("an exhausted playlist cannot resume an undefined track", async () => {
+  const calls = [];
+  const player = {
+    play(file, _onEnd, onError) {
+      calls.push(["play", file]);
+      onError(new Error("cannot play"));
+    },
+    pause() { calls.push(["pause"]); },
+    resume() { calls.push(["resume"]); },
+    stop() { calls.push(["stop"]); },
+  };
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["bad.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.pause();
+  await controller.next();
+  await controller.resume();
+
+  assert.deepEqual(calls, [["play", "bad.wav"]]);
+});
+
+test("a stale transition cannot start after a newer silent state", async () => {
+  let finishStopping;
+  const calls = [];
+  const player = {
+    play(file) { calls.push(["play", file]); },
+    pause() {},
+    resume() {},
+    stop() {
+      calls.push(["stop"]);
+      return new Promise((resolve) => { finishStopping = resolve; });
+    },
+  };
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["exploring.wav"], mode: "sequence" },
+      advancing: { tracks: ["advancing.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  const advancing = controller.applyFixedState("advancing");
+  await controller.applyFixedState("silent");
+  finishStopping();
+  await advancing;
+
+  assert.deepEqual(calls, [
+    ["play", "exploring.wav"],
+    ["stop"],
+  ]);
+});
+
 test("an unavailable track is skipped and reported once", async () => {
   const calls = [];
   const unavailable = [];

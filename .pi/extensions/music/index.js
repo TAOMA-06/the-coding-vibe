@@ -55,7 +55,6 @@ export function registerMusicExtension(
   function createRuntime(ctx) {
     const playlists = readPlaylists(ctx.cwd);
     return {
-      playlists,
       controller: createMusicController({
         playlists,
         player: createPlayer(),
@@ -92,18 +91,10 @@ export function registerMusicExtension(
       ctx.ui.notify("Music paused", "info");
     },
     resume: async (current, ctx) => {
-      const resumed = await current.controller.resume();
-      ctx.ui.notify(
-        resumed ? "Music resumed" : "No playlist for the current state",
-        resumed ? "info" : "warning",
-      );
+      if (await current.controller.resume()) ctx.ui.notify("Music resumed", "info");
     },
     next: async (current, ctx) => {
-      const skipped = await current.controller.next();
-      ctx.ui.notify(
-        skipped ? "Skipped to next track" : "No playlist for the current state",
-        skipped ? "info" : "warning",
-      );
+      if (await current.controller.next()) ctx.ui.notify("Skipped to next track", "info");
     },
   };
 

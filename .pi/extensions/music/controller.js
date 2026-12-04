@@ -20,15 +20,23 @@ export function createMusicController({
   onUnavailable = () => {},
 }) {
   const playlistByState = createPlaylists({ track, playlists });
+  const reportedUnavailable = new Set();
   let activePlayback;
   let pendingPlayback;
   let manuallyPaused = false;
   let latestState;
+  let transitionVersion = 0;
 
   async function stopActiveTrack() {
     if (!activePlayback) return false;
     activePlayback = undefined;
     await player.stop();
+    return true;
+  }
+
+  function finishPlayback(playback) {
+    if (activePlayback !== playback) return false;
+    activePlayback = undefined;
     return true;
   }
 
@@ -39,36 +47,41 @@ export function createMusicController({
     await player.play(
       trackToPlay,
       () => {
-        if (activePlayback !== playback) return;
-        activePlayback = undefined;
+        if (!finishPlayback(playback)) return;
         if (!manuallyPaused && latestState === state) void playNext(state);
       },
       (error) => {
-        if (activePlayback !== playback) return;
-        activePlayback = undefined;
+        if (!finishPlayback(playback)) return;
         playlistByState[state].removeUnavailable(trackToPlay);
-        onUnavailable(trackToPlay, error);
+        if (!reportedUnavailable.has(trackToPlay)) {
+          reportedUnavailable.add(trackToPlay);
+          onUnavailable(trackToPlay, error);
+        }
         if (!manuallyPaused && latestState === state) void playNext(state);
       },
     );
     return true;
   }
 
-  async function playNext(state, reservedTrack) {
+  async function playNext(state) {
     const playlist = playlistByState[state];
     if (!playlist) return false;
 
-    const nextTrack = reservedTrack ?? playlist.next();
+    const nextTrack = playlist.next();
     if (!nextTrack) return false;
     return playTrack(state, nextTrack);
   }
 
   async function applyFixedState(state) {
     latestState = state;
+    const version = ++transitionVersion;
     if (manuallyPaused) return false;
     if (activePlayback?.state === state) return true;
 
     await stopActiveTrack();
+    if (version !== transitionVersion || manuallyPaused || latestState !== state) {
+      return false;
+    }
     return playNext(state);
   }
 
@@ -76,24 +89,28 @@ export function createMusicController({
     applyFixedState,
 
     async pause() {
+      transitionVersion += 1;
       manuallyPaused = true;
       if (activePlayback) await player.pause();
       return true;
     },
 
     async resume() {
+      const version = ++transitionVersion;
       manuallyPaused = false;
 
       if (pendingPlayback && pendingPlayback.state === latestState) {
         const { state, track: pendingTrack } = pendingPlayback;
         pendingPlayback = undefined;
         await stopActiveTrack();
+        if (version !== transitionVersion || manuallyPaused) return false;
         return playTrack(state, pendingTrack);
       }
       pendingPlayback = undefined;
 
       if (activePlayback?.state !== latestState) {
         await stopActiveTrack();
+        if (version !== transitionVersion || manuallyPaused) return false;
         return playNext(latestState);
       }
 
@@ -102,24 +119,32 @@ export function createMusicController({
         return true;
       }
 
+      if (version !== transitionVersion || manuallyPaused) return false;
       return playNext(latestState);
     },
 
     async next() {
-      const playlist = playlistByState[latestState];
-      if (!latestState || !playlist) return false;
+      const version = ++transitionVersion;
+      const state = latestState;
+      const playlist = playlistByState[state];
+      if (!state || !playlist) return false;
 
       if (manuallyPaused) {
-        pendingPlayback = { state: latestState, track: playlist.next() };
+        const pendingTrack = playlist.next();
+        pendingPlayback = pendingTrack ? { state, track: pendingTrack } : undefined;
         await stopActiveTrack();
-        return Boolean(pendingPlayback.track);
+        return Boolean(pendingTrack);
       }
 
       await stopActiveTrack();
-      return playNext(latestState);
+      if (version !== transitionVersion || manuallyPaused || latestState !== state) {
+        return false;
+      }
+      return playNext(state);
     },
 
     async shutdown() {
+      transitionVersion += 1;
       await stopActiveTrack();
     },
   };
