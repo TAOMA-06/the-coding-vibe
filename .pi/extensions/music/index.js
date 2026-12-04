@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { createMacAudioPlayer } from "./mac-audio-player.js";
 import { createMusicController } from "./controller.js";
@@ -71,9 +72,10 @@ export function registerMusicExtension(
     cancel = clearTimeout,
   } = {},
 ) {
-  if (arguments.length === 1) {
-    if (globalThis.__piMusicExtensionRegistered) return;
-    globalThis.__piMusicExtensionRegistered = true;
+  const localEntry = join(process.cwd(), ".pi", "extensions", "music", "index.js");
+  const globalEntry = join(homedir(), ".pi", "agent", "extensions", "music", "index.js");
+  if (resolve(fileURLToPath(import.meta.url)) === resolve(globalEntry) && existsSync(localEntry)) {
+    return;
   }
   let runtime;
   let agentActive = false;
