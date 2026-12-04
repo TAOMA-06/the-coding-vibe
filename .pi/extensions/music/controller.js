@@ -95,9 +95,16 @@ export function createMusicController({
     if (manuallyPaused && options.oneShot && !options.force) return false;
     latestState = state;
     const version = ++transitionVersion;
+    const forcedResume = options.force && manuallyPaused;
     if (options.force) manuallyPaused = false;
     if (manuallyPaused) return true;
-    if (activePlayback?.state === state) return true;
+    if (
+      activePlayback?.state === state &&
+      Boolean(activePlayback.options.oneShot) === Boolean(options.oneShot)
+    ) {
+      if (forcedResume) await player.resume();
+      return true;
+    }
     if (!playlistByState.get(state)?.hasTracks()) {
       await stopActiveTrack();
       return false;
@@ -119,16 +126,12 @@ export function createMusicController({
       transitionVersion += 1;
       latestState = undefined;
       pendingPlayback = undefined;
-      if (stopPromise) {
-        const stopped = await stopPromise;
-        if (stopped === false) return false;
-      }
-      if (!activePlayback && !stopPromise) return true;
-      return stopActiveTrack();
+      activePlayback = undefined;
+      return stopAudio();
     },
 
     async finishAfterCurrent() {
-      if (!activePlayback) return false;
+      if (activePlayback?.state !== "celebrating") return false;
       activePlayback.options.finishAfterCurrent = true;
       return true;
     },

@@ -61,6 +61,23 @@ test("resume continues the current track without replaying a missed signal", asy
   ]);
 });
 
+test("forced takeover resumes an already-active paused track", async () => {
+  const player = recordingPlayer();
+  const controller = createMusicController({
+    playlists: { exploring: { tracks: ["exploring.wav"], mode: "sequence" } },
+    player,
+  });
+  await controller.applyFixedState("exploring");
+  await controller.pause();
+  await controller.applyFixedState("exploring", { force: true });
+
+  assert.deepEqual(player.calls, [
+    ["play", "exploring.wav"],
+    ["pause"],
+    ["resume"],
+  ]);
+});
+
 test("a crossfade-capable player replaces state music without stopping between tracks", async () => {
   const player = recordingPlayer();
   player.supportsCrossfade = true;
@@ -341,6 +358,22 @@ test("concurrent silence waits for the same native stop acknowledgement", async 
   assert.equal(await first, true);
   assert.equal(await second, true);
   assert.equal(stops, 1);
+});
+
+test("changing waiting from continuous to cue replaces the same-state track", async () => {
+  const player = recordingPlayer();
+  const controller = createMusicController({
+    playlists: { waiting: { tracks: ["one.wav", "cue.wav"], mode: "sequence" } },
+    player,
+  });
+  await controller.applyFixedState("waiting");
+  await controller.applyFixedState("waiting", { oneShot: true, hardStop: true });
+
+  assert.deepEqual(player.calls, [
+    ["play", "one.wav"],
+    ["stop"],
+    ["play", "cue.wav"],
+  ]);
 });
 
 test("a one-shot cue stops rotating after its track ends", async () => {

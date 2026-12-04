@@ -108,6 +108,7 @@ export function createTaskProgressCoordinator({
       if (action === "resume") {
         const remembered = taskStates.get(taskId);
         if (!remembered) throw new Error(`Cannot resume unknown task: ${taskId}`);
+        if (drainingCelebration) await stopPlayback();
         clearPending();
         resumeAllowed = true;
         drainingCelebration = false;
@@ -124,6 +125,7 @@ export function createTaskProgressCoordinator({
       if (action === "start") {
         if (state !== "exploring") throw new Error("A started task must be exploring");
         if (taskStates.has(taskId)) throw new Error(`Task already exists: ${taskId}`);
+        if (drainingCelebration) await stopPlayback();
         resumeAllowed = true;
         drainingCelebration = false;
         currentTaskId = taskId;
@@ -220,9 +222,8 @@ export function createTaskProgressCoordinator({
 
       if (action === "deliver") {
         clearPending();
-        if (transientState === "celebrating") {
+        if (transientState === "celebrating" && await finishAfterCurrent()) {
           drainingCelebration = true;
-          await finishAfterCurrent();
         } else {
           await stopPlayback();
         }

@@ -84,6 +84,7 @@ export function createPlaybackAuthority({
     return withLock(() => {
       const record = readOwner();
       if (record && own(record)) return !record.pending;
+      if (record?.pending) return false;
       if (record?.pid && processAlive(record.pid)) return false;
       atomicWrite(ownerPath, { sessionId, pid });
       return true;
@@ -95,10 +96,30 @@ export function createPlaybackAuthority({
     polling = (async () => {
       const record = readOwner();
       if (!record || !own(record) || !record.pending || lost) return;
+      if (!processAlive(record.pending.pid)) {
+        await withLock(() => {
+          const current = readOwner();
+          if (current?.pending?.requestId === record.pending.requestId) {
+            const { pending: _pending, ...owner } = current;
+            atomicWrite(ownerPath, owner);
+          }
+        });
+        return;
+      }
       if (await onLost() === false) return;
-      const acknowledgement = `${ownerPath}.${record.pending.requestId}.ack`;
-      atomicWrite(acknowledgement, { sessionId, pid });
-      lost = true;
+      let acknowledged = false;
+      await withLock(() => {
+        const current = readOwner();
+        if (
+          own(current) &&
+          current.pending?.requestId === record.pending.requestId &&
+          processAlive(current.pending.pid)
+        ) {
+          atomicWrite(`${ownerPath}.${record.pending.requestId}.ack`, { sessionId, pid });
+          acknowledged = true;
+        }
+      });
+      if (acknowledged) lost = true;
     })();
     try {
       return await polling;
@@ -136,6 +157,10 @@ export function createPlaybackAuthority({
         return;
       }
       if (previous.pending) throw new Error("Playback takeover is already pending");
+      if (previous.pid && !processAlive(previous.pid)) {
+        atomicWrite(ownerPath, { sessionId, pid });
+        return;
+      }
       atomicWrite(ownerPath, {
         ...previous,
         pending: {
@@ -147,9 +172,6 @@ export function createPlaybackAuthority({
     });
 
     if (!previous || own(previous) || !processAlive(previous.pid)) {
-      if (previous && !own(previous) && !processAlive(previous.pid)) {
-        await withLock(() => atomicWrite(ownerPath, { sessionId, pid }));
-      }
       lost = false;
       return true;
     }
@@ -182,7 +204,25 @@ export function createPlaybackAuthority({
       }
       await sleep(20);
     }
-    await withdraw(requestId);
+    await withLock(() => {
+      const current = readOwner();
+      if (
+        current?.pending?.requestId === requestId &&
+        current.pid &&
+        !processAlive(current.pid)
+      ) {
+        atomicWrite(ownerPath, { sessionId, pid });
+        return;
+      }
+      if (current?.pending?.requestId === requestId) {
+        const { pending: _pending, ...owner } = current;
+        atomicWrite(ownerPath, owner);
+      }
+    });
+    if (own(readOwner())) {
+      lost = false;
+      return true;
+    }
     throw new Error("Previous Pi session did not release music playback");
   }
 

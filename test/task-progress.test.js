@@ -125,7 +125,7 @@ test("completion is immediate, deduplicated, reversible, and delivered without a
   let finished = 0;
   const progress = createTaskProgressCoordinator({
     applyState: (state, options) => playback.push([state, options]),
-    finishAfterCurrent: () => { finished += 1; },
+    finishAfterCurrent: () => { finished += 1; return true; },
   });
 
   await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
