@@ -6,11 +6,16 @@ export function createAfplayPlayer({ spawn = nodeSpawn } = {}) {
   return {
     play(file, onEnd = () => {}, onError = () => {}) {
       afplayChild?.kill("SIGTERM");
-      afplayChild = spawn("/usr/bin/afplay", [file], {
-        stdio: ["ignore", "ignore", "ignore"],
-      });
-
-      const current = afplayChild;
+      let current;
+      try {
+        current = spawn("/usr/bin/afplay", [file], {
+          stdio: ["ignore", "ignore", "ignore"],
+        });
+      } catch (error) {
+        onError(error);
+        return;
+      }
+      afplayChild = current;
       let spawnFailed = false;
       current.once("error", (error) => {
         spawnFailed = true;

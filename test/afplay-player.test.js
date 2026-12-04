@@ -37,6 +37,20 @@ test("the macOS player starts afplay and pauses, resumes, and stops it", async (
   assert.deepEqual(child.signals, ["SIGSTOP", "SIGCONT", "SIGTERM"]);
 });
 
+test("the macOS player reports a synchronous spawn failure", () => {
+  const failures = [];
+  const player = createAfplayPlayer({
+    spawn() { throw new Error("invalid file path"); },
+  });
+
+  player.play("/music/bad\0.wav", () => assert.fail("unexpected end"), (error) => {
+    failures.push(error);
+  });
+
+  assert.equal(failures.length, 1);
+  assert.match(failures[0].message, /invalid file path/);
+});
+
 test("the macOS player reports an unplayable file", () => {
   const child = fakeProcess();
   const failures = [];

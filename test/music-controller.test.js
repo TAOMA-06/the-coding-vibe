@@ -106,6 +106,38 @@ test("next stays silent while paused and starts the following track on resume", 
   ]);
 });
 
+test("two overlapping next commands each advance one track", async () => {
+  let finishStopping;
+  const calls = [];
+  const player = {
+    play(file) { calls.push(["play", file]); },
+    pause() {},
+    resume() {},
+    stop() {
+      calls.push(["stop"]);
+      return new Promise((resolve) => { finishStopping = resolve; });
+    },
+  };
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["a.wav", "b.wav", "c.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  const first = controller.next();
+  const second = controller.next();
+  finishStopping();
+  await Promise.all([first, second]);
+
+  assert.deepEqual(calls, [
+    ["play", "a.wav"],
+    ["stop"],
+    ["play", "c.wav"],
+  ]);
+});
+
 test("two next commands while paused advance two tracks", async () => {
   const player = recordingPlayer();
   const controller = createMusicController({

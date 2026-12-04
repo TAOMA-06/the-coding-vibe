@@ -5,7 +5,7 @@ function createPlaylists({ track, playlists }) {
     track ? { exploring: { tracks: [track], mode: "sequence" } } : {}
   );
 
-  return Object.fromEntries(
+  return new Map(
     Object.entries(definitions).map(([state, definition]) => [
       state,
       createPlaylist(definition),
@@ -52,7 +52,7 @@ export function createMusicController({
       },
       (error) => {
         if (!finishPlayback(playback)) return;
-        playlistByState[state].removeUnavailable(trackToPlay);
+        playlistByState.get(state)?.removeUnavailable(trackToPlay);
         if (!reportedUnavailable.has(trackToPlay)) {
           reportedUnavailable.add(trackToPlay);
           onUnavailable(trackToPlay, error);
@@ -64,7 +64,7 @@ export function createMusicController({
   }
 
   async function playNext(state) {
-    const playlist = playlistByState[state];
+    const playlist = playlistByState.get(state);
     if (!playlist) return false;
 
     const nextTrack = playlist.next();
@@ -126,21 +126,23 @@ export function createMusicController({
     async next() {
       const version = ++transitionVersion;
       const state = latestState;
-      const playlist = playlistByState[state];
+      const playlist = playlistByState.get(state);
       if (!state || !playlist) return false;
 
-      if (manuallyPaused) {
-        const pendingTrack = playlist.next();
-        pendingPlayback = pendingTrack ? { state, track: pendingTrack } : undefined;
+      const pendingTrack = playlist.next();
+      if (!pendingTrack) {
         await stopActiveTrack();
-        return Boolean(pendingTrack);
-      }
-
-      await stopActiveTrack();
-      if (version !== transitionVersion || manuallyPaused || latestState !== state) {
         return false;
       }
-      return playNext(state);
+      pendingPlayback = { state, track: pendingTrack };
+
+      await stopActiveTrack();
+      if (manuallyPaused) return true;
+      if (version !== transitionVersion || latestState !== state) return false;
+
+      const reservation = pendingPlayback;
+      pendingPlayback = undefined;
+      return reservation ? playTrack(state, reservation.track) : false;
     },
 
     async shutdown() {

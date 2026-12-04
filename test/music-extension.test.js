@@ -70,7 +70,61 @@ test("natural completion rotates at the Pi extension boundary", async () => {
   ]);
 });
 
-test("unconfigured commands stay silent", async () => {
+test("different playback modes, recovery, and pause skip work through Pi events", async () => {
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    const pi = fakePi();
+    const calls = [];
+    const playback = [];
+    const player = {
+      play(file, onEnd, onError) {
+        calls.push(["play", file]);
+        playback.push({ file, onEnd });
+        if (file.endsWith("bad.wav")) onError(new Error("cannot play"));
+      },
+      pause() { calls.push(["pause"]); },
+      resume() { calls.push(["resume"]); },
+      stop() { calls.push(["stop"]); },
+    };
+    registerMusicExtension(pi, {
+      createPlayer: () => player,
+      loadPlaylists: () => ({
+        exploring: {
+          tracks: ["/music/explore-a.wav", "/music/explore-b.wav"],
+          mode: "random",
+        },
+        advancing: {
+          tracks: ["/music/bad.wav", "/music/advance-a.wav", "/music/advance-b.wav"],
+          mode: "sequence",
+        },
+      }),
+    });
+    const ctx = context();
+
+    await pi.handlers.get("session_start")({}, ctx);
+    playback[0].onEnd();
+    await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
+    await pi.commands.get("music").handler("pause", ctx);
+    await pi.commands.get("music").handler("next", ctx);
+    await pi.commands.get("music").handler("resume", ctx);
+
+    assert.deepEqual(calls, [
+      ["play", "/music/explore-a.wav"],
+      ["play", "/music/explore-b.wav"],
+      ["stop"],
+      ["play", "/music/bad.wav"],
+      ["play", "/music/advance-a.wav"],
+      ["pause"],
+      ["stop"],
+      ["play", "/music/advance-b.wav"],
+    ]);
+  } finally {
+    Math.random = originalRandom;
+  }
+});
+
+test("unconfigured commands and event states stay silent", async () => {
   const pi = fakePi();
   registerMusicExtension(pi, {
     createPlayer: recordingPlayer,
@@ -79,6 +133,7 @@ test("unconfigured commands stay silent", async () => {
   const ctx = context();
 
   await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "constructor" });
   await pi.commands.get("music").handler("next", ctx);
 
   assert.deepEqual(ctx.notices, []);
