@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
+import test from "node:test";
+
+import { createAfplayPlayer } from "../.pi/extensions/music/afplay-player.js";
+
+function fakeProcess() {
+  const child = new EventEmitter();
+  child.signals = [];
+  child.kill = (signal) => {
+    child.signals.push(signal);
+    return true;
+  };
+  return child;
+}
+
+test("the macOS player starts afplay and pauses, resumes, and stops it", async () => {
+  const child = fakeProcess();
+  const spawns = [];
+  const player = createAfplayPlayer({
+    spawn(command, args, options) {
+      spawns.push([command, args, options]);
+      return child;
+    },
+  });
+
+  await player.play("/music/exploring.wav", () => {});
+  await player.pause();
+  await player.resume();
+  await player.stop();
+
+  assert.deepEqual(spawns, [[
+    "/usr/bin/afplay",
+    ["/music/exploring.wav"],
+    { stdio: ["ignore", "ignore", "ignore"] },
+  ]]);
+  assert.deepEqual(child.signals, ["SIGSTOP", "SIGCONT", "SIGTERM"]);
+});

@@ -1,0 +1,9 @@
+{
+  "name": "music-code-home",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check .pi/extensions/music/afplay-player.js && node --check .pi/extensions/music/controller.js && node --check .pi/extensions/music/index.js"
+  }
+}
