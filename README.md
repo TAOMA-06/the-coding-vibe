@@ -1,4 +1,4 @@
-# Music for Pi Tasks
+# the coding vibe
 
 A project-local Pi extension that plays local music according to the agent's current, verified task state. Music follows concrete task progress rather than elapsed time, keywords, ordinary errors, or guesses.
 
@@ -28,8 +28,8 @@ The included player is macOS-specific.
 Install globally for all Pi projects by copying the extension directory into the global extension location:
 
 ```sh
-cp -R /path/to/music-code-home/.pi/extensions/music ~/.pi/agent/extensions/music
-cp /path/to/music-code-home/.pi/music.example.json ~/.pi/agent/music.example.json
+cp -R /path/to/the-coding-vibe/.pi/extensions/music ~/.pi/agent/extensions/music
+cp /path/to/the-coding-vibe/.pi/music.example.json ~/.pi/agent/music.example.json
 cp ~/.pi/agent/music.example.json ~/.pi/agent/music.json
 ```
 
