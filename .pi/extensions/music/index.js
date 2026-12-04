@@ -92,20 +92,18 @@ export function registerMusicExtension(
       ctx.ui.notify("Music paused", "info");
     },
     resume: async (current, ctx) => {
-      if (!current.playlists.exploring) {
-        ctx.ui.notify("No exploring playlist configured", "warning");
-        return;
-      }
-      await current.controller.resume();
-      ctx.ui.notify("Music resumed", "info");
+      const resumed = await current.controller.resume();
+      ctx.ui.notify(
+        resumed ? "Music resumed" : "No playlist for the current state",
+        resumed ? "info" : "warning",
+      );
     },
     next: async (current, ctx) => {
-      if (!current.playlists.exploring) {
-        ctx.ui.notify("No exploring playlist configured", "warning");
-        return;
-      }
-      await current.controller.next();
-      ctx.ui.notify("Skipped to next track", "info");
+      const skipped = await current.controller.next();
+      ctx.ui.notify(
+        skipped ? "Skipped to next track" : "No playlist for the current state",
+        skipped ? "info" : "warning",
+      );
     },
   };
 

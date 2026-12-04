@@ -20,56 +20,56 @@ export function createMusicController({
   onUnavailable = () => {},
 }) {
   const playlistByState = createPlaylists({ track, playlists });
-  let activeState;
-  let activeTrack;
+  let activePlayback;
+  let pendingPlayback;
   let manuallyPaused = false;
   let latestState;
-  let needsStartOnResume = false;
 
   async function stopActiveTrack() {
-    if (!activeTrack) return;
-    const stoppedTrack = activeTrack;
-    activeState = undefined;
-    activeTrack = undefined;
+    if (!activePlayback) return false;
+    activePlayback = undefined;
     await player.stop();
-    return stoppedTrack;
+    return true;
   }
 
-  async function playNext(state) {
-    const playlist = playlistByState[state];
-    if (!playlist) return;
+  async function playTrack(state, trackToPlay) {
+    const playback = { state, track: trackToPlay };
+    activePlayback = playback;
 
-    const nextTrack = playlist.next();
-    if (!nextTrack) return;
-
-    activeState = state;
-    activeTrack = nextTrack;
     await player.play(
-      nextTrack,
+      trackToPlay,
       () => {
-        if (activeTrack !== nextTrack || activeState !== state) return;
-        activeState = undefined;
-        activeTrack = undefined;
+        if (activePlayback !== playback) return;
+        activePlayback = undefined;
         if (!manuallyPaused && latestState === state) void playNext(state);
       },
       (error) => {
-        if (activeTrack !== nextTrack || activeState !== state) return;
-        activeState = undefined;
-        activeTrack = undefined;
-        playlist.removeUnavailable(nextTrack);
-        onUnavailable(nextTrack, error);
+        if (activePlayback !== playback) return;
+        activePlayback = undefined;
+        playlistByState[state].removeUnavailable(trackToPlay);
+        onUnavailable(trackToPlay, error);
         if (!manuallyPaused && latestState === state) void playNext(state);
       },
     );
+    return true;
+  }
+
+  async function playNext(state, reservedTrack) {
+    const playlist = playlistByState[state];
+    if (!playlist) return false;
+
+    const nextTrack = reservedTrack ?? playlist.next();
+    if (!nextTrack) return false;
+    return playTrack(state, nextTrack);
   }
 
   async function applyFixedState(state) {
     latestState = state;
-    if (manuallyPaused) return;
-    if (activeState === state && activeTrack) return;
+    if (manuallyPaused) return false;
+    if (activePlayback?.state === state) return true;
 
     await stopActiveTrack();
-    await playNext(state);
+    return playNext(state);
   }
 
   return {
@@ -77,38 +77,46 @@ export function createMusicController({
 
     async pause() {
       manuallyPaused = true;
-      if (activeTrack) await player.pause();
+      if (activePlayback) await player.pause();
+      return true;
     },
 
     async resume() {
       manuallyPaused = false;
 
-      if (needsStartOnResume || activeState !== latestState) {
-        needsStartOnResume = false;
+      if (pendingPlayback && pendingPlayback.state === latestState) {
+        const { state, track: pendingTrack } = pendingPlayback;
+        pendingPlayback = undefined;
         await stopActiveTrack();
-        await playNext(latestState);
-        return;
+        return playTrack(state, pendingTrack);
+      }
+      pendingPlayback = undefined;
+
+      if (activePlayback?.state !== latestState) {
+        await stopActiveTrack();
+        return playNext(latestState);
       }
 
-      if (activeTrack) {
+      if (activePlayback) {
         await player.resume();
-        return;
+        return true;
       }
 
-      await playNext(latestState);
+      return playNext(latestState);
     },
 
     async next() {
-      if (!latestState) return;
+      const playlist = playlistByState[latestState];
+      if (!latestState || !playlist) return false;
 
       if (manuallyPaused) {
-        needsStartOnResume = true;
+        pendingPlayback = { state: latestState, track: playlist.next() };
         await stopActiveTrack();
-        return;
+        return Boolean(pendingPlayback.track);
       }
 
       await stopActiveTrack();
-      await playNext(latestState);
+      return playNext(latestState);
     },
 
     async shutdown() {

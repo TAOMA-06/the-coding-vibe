@@ -25,6 +25,26 @@ test("a random playlist plays one shuffled cycle without a boundary repeat", () 
   assert.notEqual(tracks[2], tracks[3]);
 });
 
+test("a failed track on a later lap preserves the next configured item", () => {
+  const playlist = createPlaylist({ tracks: ["a.wav", "b.wav", "c.wav"], mode: "sequence" });
+
+  for (const expected of ["a.wav", "b.wav", "c.wav", "a.wav"]) {
+    assert.equal(playlist.next(), expected);
+  }
+  playlist.removeUnavailable("a.wav");
+
+  assert.equal(playlist.next(), "b.wav");
+});
+
+test("removing an unavailable path removes every duplicate entry", () => {
+  const playlist = createPlaylist({ tracks: ["bad.wav", "good.wav", "bad.wav"], mode: "sequence" });
+
+  playlist.removeUnavailable("bad.wav");
+
+  assert.equal(playlist.next(), "good.wav");
+  assert.equal(playlist.next(), "good.wav");
+});
+
 test("an unavailable track is removed from later cycles", () => {
   const playlist = createPlaylist({ tracks: ["bad.wav", "good.wav"], mode: "sequence" });
 

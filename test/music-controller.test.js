@@ -106,6 +106,29 @@ test("next stays silent while paused and starts the following track on resume", 
   ]);
 });
 
+test("two next commands while paused advance two tracks", async () => {
+  const player = recordingPlayer();
+  const controller = createMusicController({
+    playlists: {
+      exploring: { tracks: ["a.wav", "b.wav", "c.wav"], mode: "sequence" },
+    },
+    player,
+  });
+
+  await controller.applyFixedState("exploring");
+  await controller.pause();
+  await controller.next();
+  await controller.next();
+  await controller.resume();
+
+  assert.deepEqual(player.calls, [
+    ["play", "a.wav"],
+    ["pause"],
+    ["stop"],
+    ["play", "c.wav"],
+  ]);
+});
+
 test("an unavailable track is skipped and reported once", async () => {
   const calls = [];
   const unavailable = [];

@@ -15,7 +15,7 @@ function fakePi() {
     registerCommand(name, command) { commands.set(name, command); },
     events: {
       on(name, handler) { eventHandlers.set(name, handler); },
-      emit(name, data) { eventHandlers.get(name)?.(data); },
+      emit(name, data) { return eventHandlers.get(name)?.(data); },
     },
   };
 }
@@ -31,6 +31,63 @@ function context() {
   };
 }
 
+test("an all-unplayable current playlist stops old music without fallback", async () => {
+  const pi = fakePi();
+  const calls = [];
+  const player = {
+    play(file, _onEnd, onError) {
+      calls.push(["play", file]);
+      if (file.endsWith("bad.wav")) onError(new Error("cannot play"));
+    },
+    pause() { calls.push(["pause"]); },
+    resume() { calls.push(["resume"]); },
+    stop() { calls.push(["stop"]); },
+  };
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+      advancing: { tracks: ["/music/bad.wav"], mode: "sequence" },
+    }),
+  });
+  const ctx = context();
+
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
+
+  assert.deepEqual(calls, [
+    ["play", "/music/exploring.wav"],
+    ["stop"],
+    ["play", "/music/bad.wav"],
+  ]);
+  assert.match(ctx.notices[0][0], /Skipped unplayable track/);
+});
+
+test("commands follow a state other than exploring", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      advancing: {
+        tracks: ["/music/advancing-a.wav", "/music/advancing-b.wav"],
+        mode: "sequence",
+      },
+    }),
+  });
+  const ctx = context();
+
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "advancing" });
+  await pi.commands.get("music").handler("next", ctx);
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/advancing-a.wav"],
+    ["stop"],
+    ["play", "/music/advancing-b.wav"],
+  ]);
+});
+
 test("the Pi extension plays on its fixed exploring signal and honors pause and resume", async () => {
   const pi = fakePi();
   const player = recordingPlayer();
@@ -39,6 +96,10 @@ test("the Pi extension plays on its fixed exploring signal and honors pause and 
     loadPlaylists: () => ({
       exploring: {
         tracks: ["/music/exploring.wav", "/music/exploring-next.wav"],
+        mode: "sequence",
+      },
+      advancing: {
+        tracks: ["/music/advancing.wav"],
         mode: "sequence",
       },
     }),

@@ -1,13 +1,13 @@
 export function createPlaylist({ tracks = [], mode = "sequence", random = Math.random }) {
-  const available = [...tracks];
-  let index = 0;
+  let available = [...tracks];
+  let sequenceQueue = [];
   let randomBag = [];
   let previous;
 
   function nextSequence() {
-    if (available.length === 0) return;
-    const track = available[index % available.length];
-    index += 1;
+    if (sequenceQueue.length === 0) sequenceQueue = [...available];
+    const track = sequenceQueue.shift();
+    if (track !== undefined) sequenceQueue.push(track);
     return track;
   }
 
@@ -34,15 +34,9 @@ export function createPlaylist({ tracks = [], mode = "sequence", random = Math.r
     },
 
     removeUnavailable(track) {
-      const position = available.indexOf(track);
-      if (position === -1) return;
-      available.splice(position, 1);
+      available = available.filter((item) => item !== track);
+      sequenceQueue = sequenceQueue.filter((item) => item !== track);
       randomBag = randomBag.filter((item) => item !== track);
-      if (index > position) index -= 1;
-    },
-
-    hasTracks() {
-      return available.length > 0;
     },
   };
 }
