@@ -1,0 +1,4 @@
+.DS_Store
+.scratch/
+.pi/music.json
+node_modules/
