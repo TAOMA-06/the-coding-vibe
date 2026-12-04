@@ -25,22 +25,17 @@ The included player is macOS-specific.
 
 ## Installation
 
-The extension is discovered from `.pi/extensions/music` inside the project where Pi runs.
-
-For an existing project, copy the extension directory into it:
+Install globally for all Pi projects by copying the extension directory into the global extension location:
 
 ```sh
-cp -R /path/to/music-code-home/.pi/extensions/music /path/to/your-project/.pi/extensions/music
-cp /path/to/music-code-home/.pi/music.example.json /path/to/your-project/.pi/music.example.json
+cp -R /path/to/music-code-home/.pi/extensions/music ~/.pi/agent/extensions/music
+cp /path/to/music-code-home/.pi/music.example.json ~/.pi/agent/music.example.json
+cp ~/.pi/agent/music.example.json ~/.pi/agent/music.json
 ```
 
-Then create the local configuration from the example:
+For a project-local installation instead, copy the extension to `.pi/extensions/music` and the example to `.pi/music.example.json`.
 
-```sh
-cp /path/to/your-project/.pi/music.example.json /path/to/your-project/.pi/music.json
-```
-
-Edit `.pi/music.json` to point to your own audio files. Relative paths are resolved from the Pi project root; absolute paths are also supported. Keep the real configuration local because it can contain personal file paths and `.pi/music.json` is ignored by Git.
+Edit `~/.pi/agent/music.json` for global playlists. A project can override the global configuration with `.pi/music.json`. Relative paths in a project configuration are resolved from the project root. The global configuration should use absolute audio paths. Keep real configuration local because it can contain personal file paths; project `.pi/music.json` is ignored by Git.
 
 ## Configuration
 

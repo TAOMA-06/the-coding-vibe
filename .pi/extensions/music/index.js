@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
 import { createMacAudioPlayer } from "./mac-audio-player.js";
@@ -35,23 +36,29 @@ function normalizePlaylist(cwd, definition) {
   };
 }
 
-export function loadPlaylists(cwd) {
-  try {
-    const config = JSON.parse(
-      readFileSync(join(cwd, ".pi", "music.json"), "utf8"),
-    );
-    const configured = config.playlists ?? Object.fromEntries(
-      Object.entries(config.tracks ?? {}).map(([state, track]) => [state, [track]]),
-    );
+export function loadPlaylists(cwd, {
+  globalConfigPath = join(homedir(), ".pi", "agent", "music.json"),
+} = {}) {
+  for (const configPath of [
+    join(cwd, ".pi", "music.json"),
+    globalConfigPath,
+  ]) {
+    try {
+      const config = JSON.parse(readFileSync(configPath, "utf8"));
+      const configured = config.playlists ?? Object.fromEntries(
+        Object.entries(config.tracks ?? {}).map(([state, track]) => [state, [track]]),
+      );
 
-    return Object.fromEntries(
-      Object.entries(configured)
-        .map(([state, definition]) => [state, normalizePlaylist(cwd, definition)])
-        .filter((entry) => entry[1]),
-    );
-  } catch {
-    return {};
+      return Object.fromEntries(
+        Object.entries(configured)
+          .map(([state, definition]) => [state, normalizePlaylist(cwd, definition)])
+          .filter((entry) => entry[1]),
+      );
+    } catch {
+      // Try the next configuration location.
+    }
   }
+  return {};
 }
 
 export function registerMusicExtension(
@@ -64,6 +71,10 @@ export function registerMusicExtension(
     cancel = clearTimeout,
   } = {},
 ) {
+  if (arguments.length === 1) {
+    if (globalThis.__piMusicExtensionRegistered) return;
+    globalThis.__piMusicExtensionRegistered = true;
+  }
   let runtime;
   let agentActive = false;
 

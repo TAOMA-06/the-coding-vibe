@@ -35,5 +35,24 @@ test("each configured state resolves its own local playlist and mode", async () 
 });
 
 test("a missing config produces no playlists and therefore no warning", () => {
-  assert.deepEqual(loadPlaylists("/no/such/project"), {});
+  assert.deepEqual(loadPlaylists("/no/such/project", {
+    globalConfigPath: "/no/such/global/music.json",
+  }), {});
+});
+
+test("the global config is used when a project has no local config", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "music-code-home-"));
+  const globalConfigPath = join(cwd, "global-music.json");
+  await writeFile(globalConfigPath, JSON.stringify({
+    playlists: {
+      blocked: { tracks: ["/music/global.wav"], mode: "sequence" },
+    },
+  }));
+
+  assert.deepEqual(loadPlaylists(cwd, { globalConfigPath }), {
+    blocked: {
+      tracks: ["/music/global.wav"],
+      mode: "sequence",
+    },
+  });
 });
