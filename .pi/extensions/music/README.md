@@ -11,16 +11,22 @@
   "playlists": {
     "exploring": { "tracks": ["./media/exploring.wav"], "mode": "random" },
     "advancing": { "tracks": ["/Users/me/Music/advancing.wav"], "mode": "sequence" },
-    "blocked": { "tracks": ["./media/blocked.wav"], "mode": "sequence" }
+    "blocked": { "tracks": ["./media/blocked.wav"], "mode": "sequence" },
+    "waiting": {
+      "tracks": ["./media/waiting.wav"],
+      "mode": "sequence",
+      "playStyle": "cue"
+    },
+    "celebrating": { "tracks": ["./media/celebrating.wav"], "mode": "sequence" }
   }
 }
 ```
 
-每张歌单可用 `sequence` 顺序循环或 `random` 随机轮播。未配置的状态保持安静。旧版 `tracks.exploring` 单曲配置仍可读取。
+每张歌单可用 `sequence` 顺序循环或 `random` 随机轮播。`waiting.playStyle` 可设为 `cue`（只响一次并先立即停旧曲）或省略/设为 `continuous`（持续等待）。未配置的状态保持安静。旧版 `tracks.exploring` 单曲配置仍可读取。
 
 ## Agent 上报
 
-扩展注册 `music_report_task`。Agent 只在真实任务开始、获得可验证进展、反复受阻或恢复旧任务时调用，并附上任务 ID 和简短依据。`progress` 改变当前任务；`start` 建立新工作指令；`resume` 只恢复已经知道的任务。一次测试失败、慢构建、没有新证据的等待和猜想都不会自动改变配乐。
+扩展注册 `music_report_task`。Agent 只在真实任务开始、获得可验证进展、反复受阻、进入或离开等待回复、验证临近完成、交付或取消时调用，并附上任务 ID 和简短依据。`progress` 改变当前任务；`start` 建立新工作指令；`resume` 只恢复已经知道的任务；`wait`/`continue` 表示等待回复及恢复；`celebrate`/`rebut` 表示临近完成及其反证；`deliver`/`cancel` 明确结束任务。一次测试失败、慢构建、没有新证据的等待和猜想都不会自动改变配乐。
 
 首次有效上报立即播放。已经播放时，普通状态至少保持 5 秒才切歌；中途恢复原状态会取消切换。任务 ID 的状态独立保存，因此插单结束后能接续原任务，而不会串用插单进度。
 

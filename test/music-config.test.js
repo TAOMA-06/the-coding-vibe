@@ -13,6 +13,7 @@ test("each configured state resolves its own local playlist and mode", async () 
     playlists: {
       exploring: { tracks: ["./music/a.wav", "./music/b.wav"], mode: "random" },
       advancing: { tracks: ["/music/c.wav"], mode: "sequence" },
+      waiting: { tracks: ["/music/wait.wav"], mode: "sequence", playStyle: "cue" },
     },
   }));
 
@@ -24,6 +25,11 @@ test("each configured state resolves its own local playlist and mode", async () 
     advancing: {
       tracks: ["/music/c.wav"],
       mode: "sequence",
+    },
+    waiting: {
+      tracks: ["/music/wait.wav"],
+      mode: "sequence",
+      playStyle: "cue",
     },
   });
 });

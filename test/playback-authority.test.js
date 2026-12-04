@@ -38,6 +38,8 @@ test("only the owner plays until an explicit acknowledged takeover", async () =>
     assert.equal(firstLost, 1);
     assert.equal(first.isOwner(), false);
     assert.equal(second.isOwner(), true);
+    await second.release();
+    assert.equal(await first.acquire(), false, "a displaced session must not automatically reclaim");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

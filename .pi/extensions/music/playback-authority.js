@@ -78,6 +78,7 @@ export function createPlaybackAuthority({
   }
 
   async function acquire() {
+    if (lost) return false;
     return withLock(() => {
       const record = readOwner();
       if (record && own(record)) {
@@ -96,11 +97,10 @@ export function createPlaybackAuthority({
     polling = (async () => {
       const record = readOwner();
       if (!record || own(record) || lost) return;
+      if (!record.requestId || record.previousSessionId !== sessionId) return;
       lost = true;
       await onLost();
-      if (record.requestId) {
-        atomicWrite(`${ownerPath}.${record.requestId}.ack`, { sessionId, pid });
-      }
+      atomicWrite(`${ownerPath}.${record.requestId}.ack`, { sessionId, pid });
     })();
     try {
       return await polling;
@@ -140,10 +140,20 @@ export function createPlaybackAuthority({
     const acknowledgement = `${ownerPath}.${requestId}.ack`;
     for (let attempt = 0; attempt < 100; attempt += 1) {
       if (existsSync(acknowledgement)) {
-        unlinkSync(acknowledgement);
-        await withLock(() => atomicWrite(ownerPath, { sessionId, pid }));
-        lost = false;
-        return true;
+        let acknowledgementRecord;
+        try {
+          acknowledgementRecord = JSON.parse(readFileSync(acknowledgement, "utf8"));
+        } catch {
+          acknowledgementRecord = undefined;
+        }
+        if (acknowledgementRecord?.sessionId !== previous.sessionId) {
+          unlinkSync(acknowledgement);
+        } else {
+          unlinkSync(acknowledgement);
+          await withLock(() => atomicWrite(ownerPath, { sessionId, pid }));
+          lost = false;
+          return true;
+        }
       }
       await sleep(20);
     }

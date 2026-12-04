@@ -164,6 +164,33 @@ test("a real Pi prompt switches immediately and restores without a new task", as
   ]);
 });
 
+test("manual pause does not replay a missed cue", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+      waiting: { tracks: ["/music/cue.wav"], mode: "sequence", playStyle: "cue" },
+    }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("agent_start")({});
+  const tool = pi.tools.get("music_report_task");
+  await tool.execute("1", { action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await pi.commands.get("music").handler("pause", ctx);
+  await tool.execute("2", { action: "wait", taskId: "login", evidence: "question", waitMode: "cue" });
+  await tool.execute("3", { action: "continue", taskId: "login", evidence: "answered" });
+  await pi.commands.get("music").handler("resume", ctx);
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/exploring.wav"],
+    ["pause"],
+    ["resume"],
+  ]);
+});
+
 test("manual pause covers wait and celebration reports", async () => {
   const pi = fakePi();
   const player = recordingPlayer();
@@ -242,13 +269,95 @@ test("two Pi sessions keep one owner and take replays only the target's latest s
   });
   await secondPi.commands.get("music").handler("pause", secondCtx);
   await secondPi.commands.get("music").handler("take", secondCtx);
+  await firstPi.commands.get("music").handler("take", firstCtx);
 
   assert.deepEqual(firstPlayer.calls, [
     ["play", "/music/exploring.wav"],
     ["stop"],
+    ["play", "/music/exploring.wav"],
   ]);
   assert.deepEqual(secondPlayer.calls, [
     ["play", "/music/advancing.wav"],
+    ["stop"],
+  ]);
+});
+
+test("taking ownership with no playable target stops both sessions", async () => {
+  const peers = new Map();
+  let owner;
+  const createAuthority = ({ sessionId, onLost }) => {
+    peers.set(sessionId, { onLost });
+    return {
+      start() {},
+      acquire() { owner ??= sessionId; return owner === sessionId; },
+      async take() { const previous = peers.get(owner); owner = sessionId; if (previous) await previous.onLost(); },
+      async release() {},
+    };
+  };
+  const firstPi = fakePi();
+  const secondPi = fakePi();
+  const firstPlayer = recordingPlayer();
+  const secondPlayer = recordingPlayer();
+  registerMusicExtension(firstPi, {
+    createAuthority,
+    createPlayer: () => firstPlayer,
+    loadPlaylists: () => ({ exploring: { tracks: ["/music/first.wav"], mode: "sequence" } }),
+  });
+  registerMusicExtension(secondPi, {
+    createAuthority,
+    createPlayer: () => secondPlayer,
+    loadPlaylists: () => ({}),
+  });
+  const firstCtx = context("first");
+  const secondCtx = context("second");
+  await firstPi.handlers.get("session_start")({}, firstCtx);
+  await secondPi.handlers.get("session_start")({}, secondCtx);
+  await firstPi.handlers.get("agent_start")({});
+  await secondPi.handlers.get("agent_start")({});
+  await firstPi.tools.get("music_report_task").execute("1", {
+    action: "start", taskId: "one", state: "exploring", evidence: "started",
+  });
+  await secondPi.tools.get("music_report_task").execute("2", {
+    action: "start", taskId: "two", state: "exploring", evidence: "started",
+  });
+  await secondPi.commands.get("music").handler("take", secondCtx);
+
+  assert.deepEqual(firstPlayer.calls, [["play", "/music/first.wav"], ["stop"]]);
+  assert.deepEqual(secondPlayer.calls, []);
+  assert.match(secondCtx.notices[0][0], /no playable task/);
+});
+
+test("a delivered celebration cannot be resumed or replayed", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  let deliveredEnd;
+  player.play = (file, onEnd) => {
+    player.calls.push(["play", file]);
+    deliveredEnd = onEnd;
+  };
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({
+      exploring: { tracks: ["/music/exploring.wav"], mode: "sequence" },
+      celebrating: { tracks: ["/music/done.wav"], mode: "sequence" },
+    }),
+  });
+  const ctx = context();
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.handlers.get("agent_start")({});
+  const tool = pi.tools.get("music_report_task");
+  await tool.execute("1", { action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await tool.execute("2", { action: "celebrate", taskId: "login", evidence: "verified" });
+  await pi.commands.get("music").handler("pause", ctx);
+  await tool.execute("3", { action: "deliver", taskId: "login", evidence: "done" });
+  await pi.commands.get("music").handler("resume", ctx);
+  deliveredEnd();
+
+  assert.deepEqual(player.calls, [
+    ["play", "/music/exploring.wav"],
+    ["stop"],
+    ["play", "/music/done.wav"],
+    ["pause"],
   ]);
 });
 

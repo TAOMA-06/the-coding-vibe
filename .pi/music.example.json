@@ -23,7 +23,8 @@
       "tracks": [
         "./media/waiting.wav"
       ],
-      "mode": "sequence"
+      "mode": "sequence",
+      "playStyle": "cue"
     },
     "celebrating": {
       "tracks": [

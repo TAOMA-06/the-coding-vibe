@@ -12,6 +12,7 @@ export function createMacAudioPlayer({
   let output = "";
   let sequence = 0;
   let activeId;
+  let resolveStop;
   const callbacks = new Map();
   const replacements = new Map();
 
@@ -29,6 +30,8 @@ export function createMacAudioPlayer({
     replacements.clear();
     activeId = undefined;
     helper = undefined;
+    resolveStop?.(false);
+    resolveStop = undefined;
     for (const callback of failed) {
       callback.resolveStart?.(false);
       callback.resolveStart = undefined;
@@ -77,7 +80,10 @@ export function createMacAudioPlayer({
       try {
         const event = JSON.parse(line);
         onActivity(event);
-        if (event.event === "started" || event.event === "crossfading") {
+        if (event.event === "stopped") {
+          resolveStop?.(true);
+          resolveStop = undefined;
+        } else if (event.event === "started" || event.event === "crossfading") {
           started(event.id, event.event);
         } else if (event.event === "ended" && event.successfully === false) {
           notify(event.id, "error", event.message || "Audio playback ended unsuccessfully");
@@ -164,7 +170,14 @@ export function createMacAudioPlayer({
       callbacks.clear();
       replacements.clear();
       activeId = undefined;
-      return tryControl({ cmd: "stop" });
+      if (!helper) return true;
+      return new Promise((resolve) => {
+        resolveStop = resolve;
+        if (!tryControl({ cmd: "stop" })) {
+          resolveStop?.(false);
+          resolveStop = undefined;
+        }
+      });
     },
 
     destroy() {

@@ -31,6 +31,7 @@ function normalizePlaylist(cwd, definition) {
       .filter((file) => typeof file === "string" && file.length > 0)
       .map((file) => resolveTrack(cwd, file)),
     mode: definition?.mode === "random" ? "random" : "sequence",
+    ...(definition?.playStyle === "cue" ? { playStyle: "cue" } : {}),
   };
 }
 
@@ -102,7 +103,12 @@ export function registerMusicExtension(
       cancel,
     });
     authority.start();
-    return { authority, controller, progress };
+    return {
+      authority,
+      controller,
+      progress,
+      waitingMode: playlists.waiting?.playStyle ?? "continuous",
+    };
   }
 
   async function getRuntime(ctx) {
@@ -118,12 +124,13 @@ export function registerMusicExtension(
     agentActive = false;
   });
 
-  pi.on("agent_settled", async () => {
-    await runtime?.progress.idleSilence();
+  pi.on("agent_settled", async (event) => {
+    if (event?.aborted) await runtime?.progress.abort();
+    else await runtime?.progress.idleSilence();
   });
 
   pi.on("ui_prompt_start", async () => {
-    await runtime?.progress.waitForInput("continuous");
+    await runtime?.progress.waitForInput(runtime.waitingMode);
   });
 
   pi.on("ui_prompt_end", async () => {
@@ -208,7 +215,9 @@ export function registerMusicExtension(
       ctx.ui.notify("Music paused", "info");
     },
     resume: async (current, ctx) => {
-      if (await current.controller.resume()) ctx.ui.notify("Music resumed", "info");
+      if (current.progress.canResume() && await current.controller.resume()) {
+        ctx.ui.notify("Music resumed", "info");
+      }
     },
     next: async (current, ctx) => {
       if (await current.controller.next()) ctx.ui.notify("Skipped to next track", "info");

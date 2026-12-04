@@ -44,6 +44,24 @@ test("the macOS audio bridge starts once and crossfades the next track", async (
   ]);
 });
 
+test("stop resolves only after the native helper confirms silence", async () => {
+  const child = fakeChild();
+  const player = createMacAudioPlayer({
+    helperPath: "/helper.swift",
+    spawn: () => child,
+  });
+  const started = player.play("one.wav", () => {});
+  child.stdout.emit("data", '{"id":"1","event":"started"}\n');
+  await started;
+
+  let resolved = false;
+  const stopped = player.stop().then((value) => { resolved = true; return value; });
+  await Promise.resolve();
+  assert.equal(resolved, false);
+  child.stdout.emit("data", '{"event":"stopped"}\n');
+  assert.equal(await stopped, true);
+});
+
 test("the macOS audio bridge settles native failures and helper exits", async () => {
   const child = fakeChild();
   const failures = [];

@@ -113,10 +113,10 @@ test("waiting can cue once or persist, then restores the task without making a n
 
   assert.deepEqual(playback, [
     ["exploring", undefined],
-    ["waiting", { oneShot: true, immediate: true }],
-    ["exploring", { immediate: true }],
-    ["waiting", { oneShot: false, immediate: true }],
-    ["exploring", { immediate: true }],
+    ["waiting", { oneShot: true, hardStop: true }],
+    ["exploring", undefined],
+    ["waiting", { oneShot: false, hardStop: false }],
+    ["exploring", undefined],
   ]);
 });
 
@@ -131,17 +131,32 @@ test("completion is immediate, deduplicated, reversible, and delivered without a
   await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
   await progress.report({ action: "celebrate", taskId: "login", evidence: "full target verified" });
   await progress.report({ action: "celebrate", taskId: "login", evidence: "same verification" });
-  await progress.report({ action: "rebut", taskId: "login", evidence: "regression found" });
+  await progress.report({ action: "rebut", taskId: "login", state: "blocked", evidence: "regression found" });
   await progress.report({ action: "celebrate", taskId: "login", evidence: "fully verified again" });
   await progress.report({ action: "deliver", taskId: "login", evidence: "done" });
 
   assert.equal(finished, 1);
   assert.deepEqual(playback, [
     ["exploring", undefined],
-    ["celebrating", { immediate: true }],
-    ["exploring", { immediate: true, hardStop: true }],
-    ["celebrating", { immediate: true }],
+    ["celebrating", undefined],
+    ["blocked", { hardStop: true }],
+    ["celebrating", undefined],
   ]);
+});
+
+test("a waiting prompt restores an existing celebration without replaying it", async () => {
+  const playback = [];
+  const progress = createTaskProgressCoordinator({
+    applyState: (state) => playback.push(state),
+  });
+
+  await progress.report({ action: "start", taskId: "login", state: "exploring", evidence: "started" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "verified" });
+  await progress.report({ action: "wait", taskId: "login", evidence: "question", waitMode: "cue" });
+  await progress.report({ action: "continue", taskId: "login", evidence: "answered" });
+  await progress.report({ action: "celebrate", taskId: "login", evidence: "same verification" });
+
+  assert.deepEqual(playback, ["exploring", "celebrating", "waiting", "celebrating"]);
 });
 
 test("cancel and an idle stop silence playback without completing a task", async () => {
