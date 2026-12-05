@@ -1,6 +1,8 @@
 # the coding vibe
 
-A project-local Pi extension that plays local music according to the agent's current, verified task state. Music follows concrete task progress rather than elapsed time, keywords, ordinary errors, or guesses.
+A macOS extension for the Pi coding agent that plays **Apple Music through Music.app** or local audio files according to the agent's verified task state. Apple Music tracks can stream in Music.app; Pi does not download or copy them. Music follows concrete task progress rather than elapsed time or guesses.
+
+[Apple Music quick start](#apple-music-quick-start) · [GitHub Releases](https://github.com/TAOMA-06/the-coding-vibe/releases)
 
 ## Features
 
@@ -26,19 +28,30 @@ The included player is macOS-specific.
 
 ## Installation
 
-Install globally for all Pi projects by copying the extension directory into the global extension location:
+Install globally for all Pi projects:
 
 ```sh
-cp -R /path/to/the-coding-vibe/.pi/extensions/music ~/.pi/agent/extensions/music
-cp /path/to/the-coding-vibe/.pi/music.example.json ~/.pi/agent/music.example.json
-cp ~/.pi/agent/music.example.json ~/.pi/agent/music.json
+git clone https://github.com/TAOMA-06/the-coding-vibe.git
+cd the-coding-vibe
+mkdir -p ~/.pi/agent/extensions
+cp -R .pi/extensions/music ~/.pi/agent/extensions/
 ```
 
-For a project-local installation instead, copy the extension to `.pi/extensions/music` and the example to `.pi/music.example.json`.
+For a project-local installation instead, copy the `music` extension directory into that project's `.pi/extensions/`.
 
-Edit `~/.pi/agent/music.json` for global playlists. A project can override the global configuration with `.pi/music.json`. Relative paths in a project configuration are resolved from the project root. The global configuration should use absolute audio paths. Keep real configuration local because it can contain personal file paths; project `.pi/music.json` is ignored by Git.
+## Apple Music quick start
+
+1. Open **Music.app**, sign in, and make sure you can play the tracks you want. Streaming Apple Music catalog tracks requires Apple Music access and an internet connection; you do not need to download those tracks first.
+2. In Music.app, create a **regular playlist** named `exploring` and add at least one playable track. Optionally create `advancing`, `blocked`, `waiting`, and `celebrating` playlists for those task states. An exact name wins over a match based on playlist and track metadata.
+3. For automatic discovery, you don't need a `music.json`. If you already have one and want Apple Music to supply every state, remove its per-state entries or use `{ "playlists": {} }` in the active configuration. An explicit entry for a state takes precedence over discovery, even when its track list is empty.
+4. Start a new Pi session. If macOS asks to let your terminal or Pi host control Music, choose **Allow**. If you previously denied it, check **System Settings → Privacy & Security → Automation**.
+5. In a fresh Pi session, type **`/music`** to play the `exploring` playlist through Music.app. Use `/music pause`, `/music resume`, or `/music next` to control playback from Pi.
+
+If `/music` stays silent, confirm `exploring` is a non-empty regular playlist, its tracks play in Music.app, and no explicit `exploring` entry overrides it. After editing playlists or permissions, start a new Pi session so it discovers the playlists again. Matching happens locally; library metadata is not sent to a cloud model.
 
 ## Configuration
+
+For local audio or manual overrides, use `.pi/music.example.json` as a template for `~/.pi/agent/music.json` (global) or `.pi/music.json` (project). If both exist and are valid, Pi reads the project file instead of the global file. Use absolute audio paths in the global file; relative paths are resolved from the project root. Keep real configuration local because it can contain personal file paths; project `.pi/music.json` is ignored by Git.
 
 ```json
 {
@@ -70,23 +83,13 @@ Edit `~/.pi/agent/music.json` for global playlists. A project can override the g
 
 Each playlist accepts:
 
-- `tracks`: an array of local audio paths or `apple-music://PLAYLIST_ID/TRACK_ID` references.
+- `tracks`: an array of local audio paths or `apple-music://PLAYLIST_ID/TRACK_ID` references. These IDs are the Music.app playlist and track persistent IDs, not `music.apple.com` share URLs. Automatic discovery needs no IDs.
 - `mode`: `sequence` to repeat tracks in order, or `random` to shuffle each cycle without repeating the previous cycle's last track at the boundary.
 - `playStyle`: for `waiting`, use `cue` to play the waiting track once, or omit it / use `continuous` to keep playing the waiting playlist.
 
-A missing or empty playlist remains silent. Invalid or unavailable files are removed from the active session and reported once; playback continues with another available track when possible. The legacy top-level `tracks` object, such as `"tracks": { "exploring": "track.wav" }`, is still accepted for single-track configurations.
+A state with neither a configured nor an automatically matched playlist stays silent, as does a state explicitly configured with an empty track list. Unavailable tracks are skipped for the current session; playback continues with another track when possible. The legacy top-level `tracks` object, such as `"tracks": { "exploring": "track.wav" }`, is still accepted for single-track configurations.
 
-### Automatic Apple Music playlists
-
-On macOS, the extension asks Music.app for ordinary, non-empty user playlists at session start. Playlist names, genres, track names, and artists are matched locally to the task states; nothing from the library is sent to a cloud model. A playlist with a state name such as `exploring` or `waiting` is an exact match. Streaming tracks are passed to Music.app and play without being downloaded or copied by Pi.
-
-A playlist explicitly configured for a state takes precedence. Otherwise, Pi uses the automatically matched playlist. To start using automatic discovery, leave the project and global `music.json` playlists empty:
-
-```json
-{ "playlists": {} }
-```
-
-Music.app must be signed in and authorized. If it is not running, Pi opens it for playback. macOS may ask for Automation permission; allow Pi's terminal to control Music in **System Settings → Privacy & Security → Automation**. If discovery or a track fails, Pi keeps the next available task playlist or track instead.
+To play an authorized Apple Music download explicitly, add its absolute `.m4p` path to `tracks`. Pi plays it through Music.app, not the local audio player.
 
 ## Task States and Reports
 
@@ -133,7 +136,7 @@ Only one Pi session per operating-system user controls playback at a time. Backg
 
 ## Playback Behavior
 
-The JavaScript extension starts a long-lived Swift helper. Ordinary files play through `AVAudioPlayer`. For protected `.m4p` downloads, the helper asks Music.app to play the configured file once and waits for its playback position to advance. Use a signed-in, authorized Music app and allow the terminal or Pi host to control Music when macOS prompts (System Settings → Privacy & Security → Automation). This uses Music's current player; switching to or from these tracks does not crossfade.
+The JavaScript extension starts a long-lived Swift helper. Ordinary files play through `AVAudioPlayer`. Apple Music library tracks and authorized `.m4p` downloads use Music.app's player; switching to or from those tracks does not crossfade.
 
 Normal track and state changes use approximately three seconds of volume crossfading. Waiting cues, hard stops, and ownership handoffs stop the previous audio before the new event when overlap would be misleading. Playback is stopped and the helper process is shut down when the Pi session exits.
 
