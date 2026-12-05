@@ -5,6 +5,12 @@ import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createMacAudioPlayer } from "./mac-audio-player.js";
+import {
+  isAppleMusicTrack,
+  listAppleMusicPlaylists,
+  mergePlaylists,
+  playlistsFromAppleMusic,
+} from "./apple-music-library.js";
 import { createMusicController } from "./controller.js";
 import {
   createPlaybackAuthority,
@@ -19,7 +25,7 @@ import {
 const FIXED_STATE_EVENT = "music:fixed-state:v1";
 
 function resolveTrack(cwd, file) {
-  return isAbsolute(file) ? file : resolve(cwd, file);
+  return isAbsolute(file) || isAppleMusicTrack(file) ? file : resolve(cwd, file);
 }
 
 function normalizePlaylist(cwd, definition) {
@@ -68,6 +74,9 @@ export function registerMusicExtension(
     createPlayer = createMacAudioPlayer,
     createAuthority = createPlaybackAuthority,
     loadPlaylists: readPlaylists = loadPlaylists,
+    discoverAppleMusicPlaylists = readPlaylists === loadPlaylists
+      ? listAppleMusicPlaylists
+      : () => [],
     afterMs = setTimeout,
     cancel = clearTimeout,
   } = {},
@@ -81,7 +90,11 @@ export function registerMusicExtension(
   let agentActive = false;
 
   function createRuntime(ctx) {
-    const playlists = readPlaylists(ctx.cwd);
+    const configuredPlaylists = readPlaylists(ctx.cwd);
+    const playlists = mergePlaylists(
+      configuredPlaylists,
+      playlistsFromAppleMusic(discoverAppleMusicPlaylists()),
+    );
     const storedSessionId = ctx.sessionManager?.getSessionId?.();
     const sessionId = `${storedSessionId ?? "ephemeral"}:${randomUUID()}`;
     let progress;

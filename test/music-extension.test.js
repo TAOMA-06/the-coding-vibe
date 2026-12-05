@@ -775,6 +775,26 @@ test("an all-unplayable current playlist stops old music without fallback", asyn
   assert.match(ctx.notices[0][0], /Skipped unplayable track/);
 });
 
+test("Apple Music playlists automatically fill missing task states", async () => {
+  const pi = fakePi();
+  const player = recordingPlayer();
+  registerMusicExtension(pi, {
+    createPlayer: () => player,
+    loadPlaylists: () => ({}),
+    discoverAppleMusicPlaylists: () => [{
+      name: "exploring",
+      id: "library-playlist",
+      tracks: [{ id: "library-track", name: "Focus", genre: "Ambient", artist: "Artist" }],
+    }],
+  });
+  const ctx = context();
+
+  await pi.handlers.get("session_start")({}, ctx);
+  await pi.events.emit("music:fixed-state:v1", { state: "exploring" });
+
+  assert.deepEqual(player.calls, [["play", "apple-music://library-playlist/library-track"]]);
+});
+
 test("commands follow a state other than exploring", async () => {
   const pi = fakePi();
   const player = recordingPlayer();

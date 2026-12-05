@@ -7,6 +7,7 @@ A project-local Pi extension that plays local music according to the agent's cur
 - Separate playlists for exploring, advancing, blocked, waiting, and celebrating states.
 - A structured `music_report_task` tool for evidence-based task updates.
 - Automatic waiting music for Pi UI prompts.
+- Automatic discovery of non-smart Apple Music playlists, with local task-state matching.
 - Sequence and shuffled playlist modes.
 - Three-second crossfades between ordinary local tracks on macOS; authorized Apple Music downloads play in Music.app.
 - One-command playback start, plus manual pause, resume, skip, and playback ownership controls.
@@ -69,11 +70,23 @@ Edit `~/.pi/agent/music.json` for global playlists. A project can override the g
 
 Each playlist accepts:
 
-- `tracks`: an array of local audio paths.
+- `tracks`: an array of local audio paths or `apple-music://PLAYLIST_ID/TRACK_ID` references.
 - `mode`: `sequence` to repeat tracks in order, or `random` to shuffle each cycle without repeating the previous cycle's last track at the boundary.
 - `playStyle`: for `waiting`, use `cue` to play the waiting track once, or omit it / use `continuous` to keep playing the waiting playlist.
 
 A missing or empty playlist remains silent. Invalid or unavailable files are removed from the active session and reported once; playback continues with another available track when possible. The legacy top-level `tracks` object, such as `"tracks": { "exploring": "track.wav" }`, is still accepted for single-track configurations.
+
+### Automatic Apple Music playlists
+
+On macOS, the extension asks Music.app for ordinary, non-empty user playlists at session start. Playlist names, genres, track names, and artists are matched locally to the task states; nothing from the library is sent to a cloud model. A playlist with a state name such as `exploring` or `waiting` is an exact match. Streaming tracks are passed to Music.app and play without being downloaded or copied by Pi.
+
+A playlist explicitly configured for a state takes precedence. Otherwise, Pi uses the automatically matched playlist. To start using automatic discovery, leave the project and global `music.json` playlists empty:
+
+```json
+{ "playlists": {} }
+```
+
+Music.app must be signed in and authorized. If it is not running, Pi opens it for playback. macOS may ask for Automation permission; allow Pi's terminal to control Music in **System Settings → Privacy & Security → Automation**. If discovery or a track fails, Pi keeps the next available task playlist or track instead.
 
 ## Task States and Reports
 

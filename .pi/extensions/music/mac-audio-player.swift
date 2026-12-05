@@ -135,7 +135,7 @@ private func load(_ command: Command) -> Playback? {
 
 private func handleCommand(_ command: Command) {
     if ["play", "crossfade"].contains(command.cmd), let file = command.file, let id = command.id {
-        if URL(fileURLWithPath: file).pathExtension.lowercased() == "m4p" {
+        if file.hasPrefix("apple-music://") || URL(fileURLWithPath: file).pathExtension.lowercased() == "m4p" {
             stopAll()
             do { try startMusicTrack(id, file) }
             catch { emit(["id": id, "event": "error", "message": error.localizedDescription]) }
